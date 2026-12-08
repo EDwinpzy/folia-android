@@ -418,6 +418,16 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
         openPlayer();
     }, [openPlayer, player]);
 
+    const playPersonalFm = useCallback((
+        songs: SongResult[],
+        launch: PersonalFmLaunch,
+    ) => {
+        if (songs.length === 0) return;
+        player.playPersonalFm(songs, launch);
+        setCollection(null);
+        openPlayer();
+    }, [openPlayer, player]);
+
     const playCollection = useCallback(async (
         collection: ProviderCollection | null | undefined,
     ): Promise<boolean> => {
@@ -456,9 +466,9 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
                 playTracks(library.recentLocalSongs, 0);
                 return true;
             case 'music.personal_fm': {
-                const songs = await online.playPersonalFm();
-                if (!songs) return false;
-                playTracks(songs, 0);
+                const playback = await online.playPersonalFm();
+                if (!playback) return false;
+                playPersonalFm(playback.songs, playback.launch);
                 return true;
             }
             case 'music.daily_recommendations': {
@@ -487,9 +497,9 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
                 const selection =
                     (card.raw as { personalFm?: PersonalFmLaunch } | undefined)?.personalFm;
                 if (selection) {
-                    const songs = await online.playPersonalFm(selection);
-                    if (!songs) return false;
-                    playTracks(songs, 0);
+                    const playback = await online.playPersonalFm(selection);
+                    if (!playback) return false;
+                    playPersonalFm(playback.songs, playback.launch);
                     return true;
                 }
                 return playCollection(card?.raw as ProviderCollection | undefined);
@@ -508,6 +518,7 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
         online.playPersonalFm,
         online.radioCards,
         playCollection,
+        playPersonalFm,
         playTracks,
     ]);
 
@@ -557,6 +568,7 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
                         onOpenAccount={openAccount}
                         onOpenSearch={openSearch}
                         onPlayTracks={playTracks}
+                        onPlayPersonalFm={playPersonalFm}
                         onOpenCollection={openCollection}
                         isCar={isCar}
                         carConsole={isCar ? (
@@ -591,7 +603,7 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
                         onClose={isCar ? goBack : undefined}
                         showCloseButton={!isCar}
                         onPlay={index => {
-                            player.playQueue(player.queue, index);
+                            player.playQueueItem(index);
                             setRoute({ page: 'player', overlay: 'controls' });
                         }}
                     />

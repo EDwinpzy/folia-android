@@ -32,15 +32,18 @@ export const TvHomeLibraryRows = ({
     playlists,
     online,
     onPlayTracks,
+    onPlayPersonalFm,
     onOpenCollection,
 }: {
     account: TvAccountModel;
     playlists: ProviderCollection[];
     online: TvOnlineHomeModel;
     onPlayTracks: (songs: SongResult[], startIndex: number) => void;
+    onPlayPersonalFm: (songs: SongResult[], launch: PersonalFmLaunch) => void;
     onOpenCollection: (collection: ProviderCollection) => void;
 }) => {
     const { t } = useTranslation();
+    const { playDailyRecommendations, playPersonalFm } = online;
 
     const openOnlineCollection = useCallback((card: LibraryHomeCard) => {
         onOpenCollection(onlineCardCollection(card) as unknown as ProviderCollection);
@@ -49,17 +52,23 @@ export const TvHomeLibraryRows = ({
         if (isPersonalFmCard(card)) {
             const selection =
                 (card.raw as { personalFm?: PersonalFmLaunch } | undefined)?.personalFm;
-            const songs = await online.playPersonalFm(selection);
-            if (songs) onPlayTracks(songs, 0);
+            const playback = await playPersonalFm(selection);
+            if (playback) onPlayPersonalFm(playback.songs, playback.launch);
             return;
         }
         if (card.id === DAILY_RECOMMENDATIONS_CARD_ID) {
-            const songs = await online.playDailyRecommendations();
+            const songs = await playDailyRecommendations();
             if (songs) onPlayTracks(songs, 0);
             return;
         }
         openOnlineCollection(card);
-    }, [online.playDailyRecommendations, online.playPersonalFm, onPlayTracks, openOnlineCollection]);
+    }, [
+        onPlayPersonalFm,
+        onPlayTracks,
+        openOnlineCollection,
+        playDailyRecommendations,
+        playPersonalFm,
+    ]);
     const activateRadioCardForTv = useCallback((card: LibraryHomeCard) => {
         void activateRadioCard(card);
     }, [activateRadioCard]);

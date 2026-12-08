@@ -5,6 +5,7 @@ import { Car } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { SongResult } from '../../types';
 import type { ProviderCollection } from '../../types/onlineMusic';
+import type { PersonalFmLaunch } from '../../types/personalFm';
 import { TvCarMediaGrid } from '../components/TvCarMediaGrid';
 import { TvHeader } from '../components/TvHeader';
 import { TvHero } from '../components/TvHero';
@@ -54,6 +55,7 @@ export const TvHome = ({
     onOpenAccount,
     onOpenSearch,
     onPlayTracks,
+    onPlayPersonalFm,
     onOpenCollection,
     carConsole,
     isCar = false,
@@ -67,12 +69,14 @@ export const TvHome = ({
     onOpenAccount: () => void;
     onOpenSearch: () => void;
     onPlayTracks: (songs: SongResult[], startIndex: number) => void;
+    onPlayPersonalFm: (songs: SongResult[], launch: PersonalFmLaunch) => void;
     onOpenCollection: (collection: ProviderCollection) => void;
     carConsole?: ReactNode;
     isCar?: boolean;
     inert: boolean;
 }) => {
     const { t } = useTranslation();
+    const { playQueueItem } = player;
     const isPlaying = player.status === 'playing';
     const focusPrewarmKey = !account.isAuthenticated
         ? 'login'
@@ -131,8 +135,8 @@ export const TvHome = ({
         </MediaSection>
     ) : null;
     const playQueueIndex = useCallback((index: number) => {
-        onPlayTracks(player.queue, index);
-    }, [onPlayTracks, player.queue]);
+        playQueueItem(index);
+    }, [playQueueItem]);
     const carQueueWindow = selectTvCarQueueWindow(player.queue, player.currentIndex);
     const carQueueRow = isCar && player.queue.length > 1 ? (
         <TvCarMediaGrid title={t('tv.player.queue')} focusGroup="home-car-queue">
@@ -235,6 +239,7 @@ export const TvHome = ({
                             playlists={library.playlists}
                             online={online}
                             onPlayTracks={onPlayTracks}
+                            onPlayPersonalFm={onPlayPersonalFm}
                             onOpenCollection={onOpenCollection}
                         />
                         {recentRow}

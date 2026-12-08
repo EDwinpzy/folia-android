@@ -89,6 +89,8 @@ export const useTvPlayer = (): TvPlayerModel => {
         backgroundMode: playback.backgroundMode,
         isLyricsLoading: playback.isLyricsLoading,
         playQueue: playback.playQueue,
+        playPersonalFm: playback.playPersonalFm,
+        playQueueItem: playback.playQueueItem,
         togglePlayback: playback.togglePlayback,
         resumeCurrent: playback.resumeCurrent,
         pause: playback.pause,

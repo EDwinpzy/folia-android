@@ -43,7 +43,7 @@ export const useTvNativePlayback = (
         duration,
         positionRevision,
         currentTime,
-        playQueue,
+        playQueueItem,
         resumeCurrent,
         pause,
         togglePlayback,
@@ -179,7 +179,7 @@ export const useTvNativePlayback = (
                     && index >= 0
                     && index < queue.length
                 ) {
-                    playQueue(queue, index);
+                    playQueueItem(index);
                 }
             } catch {
                 // A stale browser selection is harmless; the user can choose again.
@@ -206,7 +206,7 @@ export const useTvNativePlayback = (
             disposed = true;
             if (listenerHandle) void listenerHandle.remove();
         };
-    }, [playQueue, plugin, queue]);
+    }, [playQueueItem, plugin, queue]);
 
     const moveToBackground = useCallback(async (): Promise<boolean> => {
         if (!plugin?.moveTaskToBack || actionLockRef.current) return false;

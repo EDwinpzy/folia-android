@@ -8,6 +8,7 @@ import type {
     VisualizerBackgroundMode,
     VisualizerMode,
 } from '../../types';
+import type { PersonalFmLaunch } from '../../types/personalFm';
 
 export type TvPage = 'home' | 'player';
 
@@ -37,6 +38,8 @@ export type TvPlayerModel = {
     backgroundMode: VisualizerBackgroundMode;
     isLyricsLoading: boolean;
     playQueue: (songs: SongResult[], startIndex?: number) => void;
+    playPersonalFm: (songs: SongResult[], launch: PersonalFmLaunch, startIndex?: number) => void;
+    playQueueItem: (index: number) => void;
     togglePlayback: () => void;
     resumeCurrent: () => void;
     pause: () => void;

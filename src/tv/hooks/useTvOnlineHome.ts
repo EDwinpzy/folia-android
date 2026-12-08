@@ -15,7 +15,9 @@ import type {
 } from '../../library/core/home/homeModel.contract';
 import { buildOnlineAlbumCards, buildOnlineRadioCards } from '../../library/core/home/homeCards';
 import { readOnlineProviderCapabilities } from '../../library/core/home/online/onlineHomeProvider.service';
+import { toPersonalFmRequestOptions } from '../../services/onlineMusic/fmModes';
 import { omni } from '../../services/onlineMusic/omni';
+import { getPersonalFmSelection } from '../../stores/usePersonalFmModeStore';
 import type { SongResult } from '../../types';
 import type { MediaId } from '../../types/onlineMusic';
 import type { PersonalFmLaunch } from '../../types/personalFm';
@@ -33,6 +35,11 @@ import type { TvAccountModel } from './useTvAccount';
 
 export type TvRadioActionError = 'personal-fm' | 'daily';
 
+export type TvPersonalFmPlayback = {
+    songs: SongResult[];
+    launch: PersonalFmLaunch;
+};
+
 export type TvOnlineHomeModel = {
     canUseAlbums: boolean;
     canUseRadio: boolean;
@@ -41,7 +48,7 @@ export type TvOnlineHomeModel = {
     albumsStatus: LibraryHomeFeedStatus;
     radioStatus: LibraryHomeFeedStatus;
     radioActionError: TvRadioActionError | null;
-    playPersonalFm: (selection?: PersonalFmLaunch) => Promise<SongResult[] | null>;
+    playPersonalFm: (selection?: PersonalFmLaunch) => Promise<TvPersonalFmPlayback | null>;
     playDailyRecommendations: () => Promise<SongResult[] | null>;
 };
 
@@ -116,8 +123,8 @@ export const useTvOnlineHome = (
     const runRadioPlayback = useCallback(async (
         reason: TvRadioActionError,
         selectCachedSongs: (data: TvRadioFeedData) => SongResult[],
-        loadFallbackSongs: (selection?: PersonalFmLaunch) => Promise<SongResult[]>,
-        selection?: PersonalFmLaunch,
+        loadFallbackSongs: () => Promise<SongResult[]>,
+        useCachedSongs = true,
     ): Promise<SongResult[] | null> => {
         const snapshot = radioFeed.getSnapshot();
         const snapshotOwner = isCurrentOwner(snapshot.owner) ? snapshot.owner : null;
@@ -126,11 +133,11 @@ export const useTvOnlineHome = (
 
         const requestId = ++playbackRequestRef.current;
         setRadioActionError(null);
-        let songs = selection || !snapshotOwner || !snapshot.data
+        let songs = !useCachedSongs || !snapshotOwner || !snapshot.data
             ? []
             : selectCachedSongs(snapshot.data);
         try {
-            if (songs.length === 0) songs = await loadFallbackSongs(selection);
+            if (songs.length === 0) songs = await loadFallbackSongs();
         } catch (error) {
             const latest = radioFeed.getSnapshot();
             if (
@@ -158,15 +165,18 @@ export const useTvOnlineHome = (
         return songs;
     }, [isCurrentOwner, owner, radioFeed]);
 
-    const playPersonalFm = useCallback(
-        (selection?: PersonalFmLaunch) => runRadioPlayback(
+    const playPersonalFm = useCallback(async (
+        selection?: PersonalFmLaunch,
+    ): Promise<TvPersonalFmPlayback | null> => {
+        const launch: PersonalFmLaunch = selection ?? getPersonalFmSelection(providerId);
+        const songs = await runRadioPlayback(
             'personal-fm',
             data => data.personalFm,
-            requested => omni.getPersonalFm(requested),
-            selection,
-        ),
-        [runRadioPlayback],
-    );
+            () => omni.getPersonalFm(toPersonalFmRequestOptions(launch, launch.station)),
+            !selection,
+        );
+        return songs ? { songs, launch } : null;
+    }, [providerId, runRadioPlayback]);
 
     const playDailyRecommendations = useCallback(
         () => runRadioPlayback(
