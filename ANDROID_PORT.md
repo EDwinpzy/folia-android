@@ -121,7 +121,7 @@ QQ 的同一套形状也用于专辑订阅与歌单写入。
 - `npm run build:capacitor` 已通过
 - `npx cap sync android` 已通过
 - `gradlew assembleDebug` 已通过，产出 `android/app/build/outputs/apk/debug/app-debug.apk`
-- APK 包名 `top.izuna.foliamajor`，当前版本 `0.7.27-android.451`（`versionCode` 489），minSdk 24，targetSdk 36
+- APK 包名 `top.izuna.foliamajor`，当前版本 `0.7.27-android.452`（`versionCode` 490），minSdk 24，targetSdk 36
 
 ## 尚未完成
 
@@ -1064,3 +1064,9 @@ AI 合并上游模型发现/预设接口并保留安卓直连运行时；`packag
 - 本地歌曲写入本地「Liked Songs」收藏歌单，在线歌曲经 Omni 调用当前平台的点赞接口，并在切歌前显示成功或失败提示。
 - 收藏成功后首页「喜欢」列表立即增量更新；读取列表期间发生的收藏会在加载完成后合并，不再丢失。
 - 本地歌单写入改为串行队列，删除歌曲时从所有歌单原子移除，避免并发写回旧快照覆盖刚完成的收藏。
+
+### 0.7.27-android.452：TV 私人 FM 续歌
+
+- TV/投影仪私人 FM 播完首批歌曲后自动拉取下一批，不再从第一首回绕循环。
+- 队尾批次没有新歌时停在当前歌曲，不再重复播放首批。
+- 在播放队列里选中 FM 当前队列的歌曲会保留 FM 模式，选择其他歌曲时正确退出 FM。
