@@ -39,6 +39,9 @@ const SENTINELS = [
     'controls-like',
     // TV 私人 FM 队尾续歌
     'personal-fm-empty',
+    '[TV FM] partial batch',
+    // TV 播放页菜单键打开播放队列
+    '[TV Player] Menu opened queue',
     // 0.7.22 汽水音乐安卓桥：协议移植、可用性、原生 HTTP/媒体白名单
     'qishuiSessionV1',
     'Qishui Android bridge request failed',

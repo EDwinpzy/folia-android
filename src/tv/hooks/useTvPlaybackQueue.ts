@@ -2,15 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getFromCache, saveToCache } from '../../services/db';
-import { toPersonalFmRequestOptions } from '../../services/onlineMusic/fmModes';
-import { omni } from '../../services/onlineMusic/omni';
 import { retireBlobUrl } from '../../services/playbackBlobUrls';
 import { useAudioSettingsStore } from '../../stores/useAudioSettingsStore';
-import { useOnlineProviderAccountStore } from '../../stores/useOnlineProviderAccountStore';
+import {
+    useOnlineProviderAccountStore,
+    type OnlineProviderAccountState,
+} from '../../stores/useOnlineProviderAccountStore';
 import type { LyricData, SongResult } from '../../types';
 import type { VisualizerBackgroundMode, VisualizerMode } from '../../types';
 import type { PersonalFmLaunch } from '../../types/personalFm';
-import { freshFmSongs } from '../../utils/fmQueue';
 import type { TvAudioTransport } from './useTvAudioTransport';
 import { isLocalPlaybackSong } from '../../utils/appPlaybackGuards';
 import {
@@ -26,6 +26,7 @@ import {
     loadTvSongLyrics,
     TvPlaybackSourceError,
 } from '../services/tvPlaybackSource';
+import { loadTvPersonalFmBatch, TV_PERSONAL_FM_REFILL_THRESHOLD } from '../services/tvPersonalFm';
 
 const TV_VISUALIZER_MODE_STORAGE_KEY = 'folia_tv_visualizer_mode';
 const TV_BACKGROUND_MODE_STORAGE_KEY = 'folia_tv_background_mode';
@@ -95,15 +96,18 @@ export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueue
     const indexRef = useRef(-1);
     const tvSongRef = useRef<SongResult | null>(null);
     const personalFmRef = useRef<PersonalFmLaunch | null>(null);
-    const activeProviderIdRef = useRef(activeProviderId);
+    const fmOwnerRef = useRef({ providerId: activeProviderId, userId });
     const fmGenerationRef = useRef(0);
     const fmFetchingRef = useRef(false);
+    const fmPrefetchRef = useRef<{ length: number; index: number } | null>(null);
+    const [fmRefillRevision, setFmRefillRevision] = useState(0);
+    const fmWaitingIndexRef = useRef<number | null>(null);
     const requestIdRef = useRef(0);
     const restoredRef = useRef(false);
     const mountedRef = useRef(true);
     const {
         reset,
-        pause,
+        pause: pauseTransport,
         resume,
         seekBy: seekTransport,
         seekTo: seekTransportTo,
@@ -119,19 +123,24 @@ export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueue
         setCurrentIndex(index);
     }, []);
 
+    const setPersonalFmSession = useCallback((launch: PersonalFmLaunch | null) => {
+        personalFmRef.current = launch;
+        fmGenerationRef.current += 1;
+        fmFetchingRef.current = false;
+        fmPrefetchRef.current = null;
+        fmWaitingIndexRef.current = null;
+    }, []);
+
     const startPlayback = useCallback((
         songs: SongResult[],
         startIndex: number,
-        personalFm: PersonalFmLaunch | null,
     ) => {
         if (songs.length === 0) return;
         const boundedIndex = Math.max(0, Math.min(songs.length - 1, startIndex));
         const song = songs[boundedIndex];
         if (!song) return;
 
-        personalFmRef.current = personalFm;
-        fmGenerationRef.current += 1;
-        fmFetchingRef.current = false;
+        fmWaitingIndexRef.current = null;
         const requestId = ++requestIdRef.current;
         const isCurrent = () => requestIdRef.current === requestId;
         commitQueue(songs, boundedIndex);
@@ -182,58 +191,89 @@ export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueue
     }, [audioQuality, commitQueue, fail, loadSource, reset, userId]);
 
     const playQueue = useCallback((songs: SongResult[], startIndex = 0) => {
-        startPlayback(songs, startIndex, null);
-    }, [startPlayback]);
+        if (songs.length === 0) return;
+        setPersonalFmSession(null);
+        startPlayback(songs, startIndex);
+    }, [setPersonalFmSession, startPlayback]);
 
     const playPersonalFm = useCallback((
         songs: SongResult[],
         launch: PersonalFmLaunch,
         startIndex = 0,
     ) => {
-        startPlayback(songs, startIndex, launch);
-    }, [startPlayback]);
+        if (songs.length === 0) return;
+        setPersonalFmSession(launch);
+        startPlayback(songs, startIndex);
+    }, [setPersonalFmSession, startPlayback]);
 
     const playQueueItem = useCallback((index: number) => {
         const songs = queueRef.current;
         if (index < 0 || index >= songs.length) return;
-        startPlayback(songs, index, personalFmRef.current);
+        startPlayback(songs, index);
     }, [startPlayback]);
 
-    const extendPersonalFm = useCallback(async () => {
+    const extendPersonalFm = useCallback(async (advanceAtTail: boolean) => {
         const launch = personalFmRef.current;
-        if (!launch || fmFetchingRef.current) return;
+        if (!launch) return;
+        if (advanceAtTail) fmWaitingIndexRef.current = indexRef.current;
+        if (fmFetchingRef.current) return;
 
         fmFetchingRef.current = true;
         const generation = fmGenerationRef.current;
+        const isCurrent = () => {
+            const account = useOnlineProviderAccountStore.getState();
+            const accounts: Partial<Record<string, OnlineProviderAccountState>> = account.accounts;
+            return mountedRef.current && generation === fmGenerationRef.current
+                && account.activeProviderId === activeProviderId
+                && (accounts[activeProviderId]?.user?.id ?? null) === userId;
+        };
         const base = queueRef.current;
+        const startedAt = indexRef.current;
+        fmPrefetchRef.current = { length: base.length, index: startedAt };
         try {
-            const batch = await omni.getPersonalFm(
-                toPersonalFmRequestOptions(launch, launch.station),
-            );
-            if (!mountedRef.current || generation !== fmGenerationRef.current) return;
+            const fresh = await loadTvPersonalFmBatch(launch, base, isCurrent);
+            if (!isCurrent()) return;
 
-            const fresh = freshFmSongs(base, batch);
+            const waitingForNext = fmWaitingIndexRef.current === indexRef.current;
             if (fresh.length === 0) {
-                setError('personal-fm-empty');
+                if (waitingForNext) setError('personal-fm-empty');
                 return;
             }
-            startPlayback([...base, ...fresh], base.length, launch);
+            const extended = [...base, ...fresh];
+            if (waitingForNext) {
+                startPlayback(extended, base.length);
+            } else {
+                commitQueue(extended, indexRef.current);
+                void saveToCache('last_queue', extended).catch(() => undefined);
+            }
         } catch (error) {
-            if (!mountedRef.current || generation !== fmGenerationRef.current) return;
+            if (!isCurrent()) return;
             console.warn('[TV FM] next batch failed', error);
-            setError('personal-fm-unavailable');
+            if (fmWaitingIndexRef.current === indexRef.current) setError('personal-fm-unavailable');
         } finally {
-            if (generation === fmGenerationRef.current) fmFetchingRef.current = false;
+            if (isCurrent()) {
+                fmFetchingRef.current = false;
+                fmWaitingIndexRef.current = null;
+                if (queueRef.current === base && indexRef.current > startedAt) {
+                    setFmRefillRevision(revision => revision + 1);
+                }
+            }
         }
-    }, [startPlayback]);
+    }, [activeProviderId, commitQueue, startPlayback, userId]);
+
+    const pause = useCallback(() => {
+        fmWaitingIndexRef.current = null;
+        pauseTransport();
+    }, [pauseTransport]);
 
     const resumeCurrent = useCallback(() => {
         if (!tvSongRef.current) return;
+        fmWaitingIndexRef.current = null;
         if (hasSource && queueRef.current.length > 0) {
             void resume();
             return;
         }
-        startPlayback(queueRef.current, indexRef.current, personalFmRef.current);
+        startPlayback(queueRef.current, indexRef.current);
     }, [hasSource, resume, startPlayback]);
 
     const togglePlayback = useCallback(() => {
@@ -255,13 +295,14 @@ export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueue
             indexRef.current,
             personalFmRef.current !== null,
         );
-        if (step.type === 'play') startPlayback(songs, step.index, personalFmRef.current);
-        else if (step.type === 'fetch-personal-fm') void extendPersonalFm();
+        if (step.type === 'play') startPlayback(songs, step.index);
+        else if (step.type === 'fetch-personal-fm') void extendPersonalFm(true);
     }, [extendPersonalFm, startPlayback]);
 
     const previous = useCallback(() => {
         const position = transport.currentTime.get();
         if (position > 3) {
+            fmWaitingIndexRef.current = null;
             seekTransport(-position);
             return;
         }
@@ -271,7 +312,7 @@ export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueue
             indexRef.current,
             personalFmRef.current !== null,
         );
-        if (step.type === 'play') startPlayback(songs, step.index, personalFmRef.current);
+        if (step.type === 'play') startPlayback(songs, step.index);
     }, [seekTransport, startPlayback, transport.currentTime]);
 
     const skipPrevious = useCallback(() => {
@@ -281,14 +322,16 @@ export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueue
             indexRef.current,
             personalFmRef.current !== null,
         );
-        if (step.type === 'play') startPlayback(songs, step.index, personalFmRef.current);
+        if (step.type === 'play') startPlayback(songs, step.index);
     }, [startPlayback]);
 
     const seekBy = useCallback((deltaSeconds: number) => {
+        fmWaitingIndexRef.current = null;
         seekTransport(deltaSeconds);
     }, [seekTransport]);
 
     const seekTo = useCallback((seconds: number) => {
+        fmWaitingIndexRef.current = null;
         seekTransportTo(seconds);
     }, [seekTransportTo]);
 
@@ -343,14 +386,22 @@ export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueue
     }, [pause]);
 
     useEffect(() => {
-        if (activeProviderIdRef.current === activeProviderId) return;
-        activeProviderIdRef.current = activeProviderId;
-        if (personalFmRef.current === null) return;
-        personalFmRef.current = null;
-        fmGenerationRef.current += 1;
-        fmFetchingRef.current = false;
-        console.info(`[TV FM] provider changed to ${activeProviderId}; Personal FM ended`);
-    }, [activeProviderId]);
+        const owner = fmOwnerRef.current;
+        if (owner.providerId === activeProviderId && owner.userId === userId) return;
+        fmOwnerRef.current = { providerId: activeProviderId, userId };
+        if (personalFmRef.current !== null) setPersonalFmSession(null);
+    }, [activeProviderId, setPersonalFmSession, userId]);
+
+    useEffect(() => {
+        const attempt = fmPrefetchRef.current;
+        if (
+            personalFmRef.current === null
+            || currentIndex < 0
+            || queue.length - currentIndex > TV_PERSONAL_FM_REFILL_THRESHOLD
+            || (attempt?.length === queue.length && attempt.index >= currentIndex)
+        ) return;
+        void extendPersonalFm(false);
+    }, [currentIndex, extendPersonalFm, fmRefillRevision, queue]);
 
     return {
         currentSong: tvSong,

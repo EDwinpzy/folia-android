@@ -2,13 +2,30 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+    isTvPlayerControlsVisible,
     resolveTvBackRoute,
     resolveTvEffectsRoute,
     resolveTvLayer,
+    resolveTvQueueRoute,
     TV_HOME_ROUTE,
 } from '../../../src/tv/model/tvRoute';
 
 describe('TV route layers', () => {
+    it('shows the player controls only for the controls layer', () => {
+        expect(isTvPlayerControlsVisible({ page: 'player', overlay: 'controls' })).toBe(true);
+        expect(isTvPlayerControlsVisible({ page: 'player', overlay: 'queue' })).toBe(false);
+        expect(isTvPlayerControlsVisible({ page: 'player', overlay: null })).toBe(false);
+        expect(isTvPlayerControlsVisible(TV_HOME_ROUTE)).toBe(false);
+    });
+
+    it('keeps the car controls under its queue', () => {
+        const queue = { page: 'player', overlay: 'queue' } as const;
+
+        expect(isTvPlayerControlsVisible(queue, true)).toBe(true);
+        expect(isTvPlayerControlsVisible({ page: 'player', overlay: null }, true)).toBe(false);
+        expect(isTvPlayerControlsVisible(TV_HOME_ROUTE, true)).toBe(false);
+    });
+
     it('gives every overlay its own focus layer', () => {
         expect(resolveTvLayer(TV_HOME_ROUTE)).toBe('home');
         expect(resolveTvLayer({ page: 'player', overlay: null })).toBe('player');
@@ -70,5 +87,20 @@ describe('TV route layers', () => {
             overlay: null,
         });
         expect(resolveTvEffectsRoute(TV_HOME_ROUTE)).toEqual(TV_HOME_ROUTE);
+    });
+
+    it('opens the queue from every player layer and leaves an open queue or another page alone', () => {
+        const hiddenPlayer = { page: 'player', overlay: null } as const;
+        const queue = { page: 'player', overlay: 'queue' } as const;
+
+        expect(resolveTvQueueRoute(hiddenPlayer)).toEqual(queue);
+        expect(resolveTvQueueRoute({ page: 'player', overlay: 'controls' })).toEqual(queue);
+        expect(resolveTvQueueRoute({ page: 'player', overlay: 'effects' })).toEqual(queue);
+        expect(resolveTvQueueRoute(queue)).toBe(queue);
+        expect(resolveTvQueueRoute(TV_HOME_ROUTE)).toBe(TV_HOME_ROUTE);
+        expect(resolveTvQueueRoute({ page: 'home', overlay: 'collection' })).toEqual({
+            page: 'home',
+            overlay: 'collection',
+        });
     });
 });

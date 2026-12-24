@@ -4,6 +4,7 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.view.Window;
 import android.webkit.WebView;
 
@@ -18,6 +19,11 @@ import com.getcapacitor.CapConfig;
  * registration, but starts Capacitor at the lightweight /tv.html root and keeps the window landscape.
  */
 public class TvActivity extends MainActivity {
+    private static final String MENU_KEY_DOWN_SCRIPT =
+        "window.dispatchEvent(new KeyboardEvent('keydown',{key:'Menu',code:'ContextMenu',bubbles:true,cancelable:true}))";
+    private static final String MENU_KEY_UP_SCRIPT =
+        "window.dispatchEvent(new KeyboardEvent('keyup',{key:'Menu',code:'ContextMenu',bubbles:true,cancelable:true}))";
+
     @Override
     protected void load() {
         boolean debuggable = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
@@ -40,6 +46,28 @@ public class TvActivity extends MainActivity {
 
     protected String getStartPath() {
         return "/tv.html";
+    }
+
+    /**
+     * Some projector WebViews recognize the remote Menu key as Android KEYCODE_MENU but do not
+     * turn it into a DOM keyboard event. The TV page owns the key, so forward one matching
+     * keydown/keyup pair and consume the native event instead of letting a WebView that already
+     * supports it process the same press a second time.
+     */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() != KeyEvent.KEYCODE_MENU || !"/tv.html".equals(getStartPath())) {
+            return super.dispatchKeyEvent(event);
+        }
+        WebView webView = getBridge() == null ? null : getBridge().getWebView();
+        if (webView == null) return super.dispatchKeyEvent(event);
+
+        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            webView.evaluateJavascript(MENU_KEY_DOWN_SCRIPT, null);
+        } else if (event.getAction() == KeyEvent.ACTION_UP) {
+            webView.evaluateJavascript(MENU_KEY_UP_SCRIPT, null);
+        }
+        return true;
     }
 
     @Override

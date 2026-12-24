@@ -15,6 +15,22 @@ export const resolveTvLayer = (route: TvRoute): TvLayerId => {
     return route.page === 'player' ? 'player' : 'home';
 };
 
+/**
+ * 播放页的底部控制栏只属于 controls 层；TV 队列打开时只显示队列面板。
+ * 车机队列继续叠在播放控制栏上方，保持原有的底部控制区。
+ */
+export const isTvPlayerControlsVisible = (route: TvRoute, isCar = false): boolean => (
+    route.page === 'player'
+    && (route.overlay === 'controls' || (isCar && route.overlay === 'queue'))
+);
+
+/** 菜单键在播放器上直接打开队列；队列已经打开或不在播放器时保持当前路由。 */
+export const resolveTvQueueRoute = (route: TvRoute): TvRoute => (
+    route.page === 'player' && route.overlay !== 'queue'
+        ? { ...route, overlay: 'queue' }
+        : route
+);
+
 /** 特效面板只能从播放器控制栏打开；分包晚到不能覆盖用户已经切到的其他层。 */
 export const resolveTvEffectsRoute = (route: TvRoute): TvRoute => (
     route.page === 'player' && route.overlay === 'controls'

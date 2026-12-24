@@ -20,15 +20,21 @@ export type TvRemoteActionContext = {
 
 type TvRemoteOptions = {
     onAction: (action: TvRemoteAction, context: TvRemoteActionContext) => boolean;
+    onRelease?: (action: TvRemoteAction) => void;
+    onReset?: () => void;
     onHandledKey?: (action: TvRemoteAction) => void;
 };
 
-export const useTvRemote = ({ onAction, onHandledKey }: TvRemoteOptions): void => {
+export const useTvRemote = ({ onAction, onRelease, onReset, onHandledKey }: TvRemoteOptions): void => {
     const actionRef = useRef(onAction);
+    const releaseRef = useRef(onRelease);
+    const resetRef = useRef(onReset);
     const handledRef = useRef(onHandledKey);
     const lastDirectionRef = useRef<{ action: TvRemoteAction; at: number } | null>(null);
     const pressTrackerRef = useRef(createTvRemotePressTracker());
     actionRef.current = onAction;
+    releaseRef.current = onRelease;
+    resetRef.current = onReset;
     handledRef.current = onHandledKey;
 
     useEffect(() => {
@@ -36,7 +42,7 @@ export const useTvRemote = ({ onAction, onHandledKey }: TvRemoteOptions): void =
             if (event.altKey || event.ctrlKey || event.metaKey) return;
             const action = resolveTvRemoteAction(event);
             if (!action) return;
-            const repeated = event.repeat || pressTrackerRef.current.press(action);
+            const repeated = pressTrackerRef.current.press(action) || event.repeat;
             if (isTextEntryTarget(event.target)) {
                 const target = event.target instanceof HTMLElement ? event.target : null;
                 const remoteInput = target?.closest('[data-tv-remote-input="true"]');
@@ -91,19 +97,27 @@ export const useTvRemote = ({ onAction, onHandledKey }: TvRemoteOptions): void =
             if (!action) return;
             pressTrackerRef.current.release(action);
             if (lastDirectionRef.current?.action === action) lastDirectionRef.current = null;
+            releaseRef.current?.(action);
         };
         const clearPressedActions = () => {
             pressTrackerRef.current.clear();
             lastDirectionRef.current = null;
+            resetRef.current?.();
         };
 
         window.addEventListener('keydown', handleKeyDown, true);
         window.addEventListener('keyup', handleKeyUp, true);
+        const clearWhenHidden = () => {
+            if (document.hidden) clearPressedActions();
+        };
         window.addEventListener('blur', clearPressedActions);
+        document.addEventListener('visibilitychange', clearWhenHidden);
         return () => {
             window.removeEventListener('keydown', handleKeyDown, true);
             window.removeEventListener('keyup', handleKeyUp, true);
             window.removeEventListener('blur', clearPressedActions);
+            document.removeEventListener('visibilitychange', clearWhenHidden);
+            clearPressedActions();
         };
     }, []);
 };

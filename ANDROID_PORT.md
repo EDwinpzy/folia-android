@@ -121,7 +121,7 @@ QQ 的同一套形状也用于专辑订阅与歌单写入。
 - `npm run build:capacitor` 已通过
 - `npx cap sync android` 已通过
 - `gradlew assembleDebug` 已通过，产出 `android/app/build/outputs/apk/debug/app-debug.apk`
-- APK 包名 `top.izuna.foliamajor`，当前版本 `0.7.27-android.452`（`versionCode` 490），minSdk 24，targetSdk 36
+- APK 包名 `top.izuna.foliamajor`，当前版本 `0.7.27-android.453`（`versionCode` 491），minSdk 24，targetSdk 36
 
 ## 尚未完成
 
@@ -1070,3 +1070,13 @@ AI 合并上游模型发现/预设接口并保留安卓直连运行时；`packag
 - TV/投影仪私人 FM 播完首批歌曲后自动拉取下一批，不再从第一首回绕循环。
 - 队尾批次没有新歌时停在当前歌曲，不再重复播放首批。
 - 在播放队列里选中 FM 当前队列的歌曲会保留 FM 模式，选择其他歌曲时正确退出 FM。
+
+### 0.7.27-android.453：TV 私人 FM 批量续歌与遥控器控制
+
+- 打开私人 FM 时获取新批次，每批目标 20 首去重歌曲。队列只剩两首（含当前歌曲）时自动追加，不打断当前播放。
+- 全屏播放时，左右键单击快退或快进 10 秒，长按持续快退或快进，双击切上一首或下一首。控制栏打开时，左右键仍用于移动焦点。
+- 全屏播放页按菜单键只打开播放队列，队列打开期间不显示底部播放控制栏；队列已打开时保持不变，返回键回到播放控制栏。
+- TV 播放队列使用紧凑标题栏、行高、封面与间距，同屏显示更多歌曲；车机队列和 TV 的歌单、搜索列表不受影响。
+- 个别投影仪 WebView 只把遥控器菜单键识别为 Android `KEYCODE_MENU`，不会生成 DOM 键盘事件；`TvActivity` 会消费该原生按键并向 TV 页面补发一次成对的 `keydown` / `keyup`，车机入口不转发。
+- TV 首页缩小顶栏、标题、卡片与间距，投影仪同屏可容纳更多歌曲、电台和歌单卡片。
+- TV 焦点分组容器和整行空状态不再显示选中框，焦点只显示在具体卡片或按钮上。

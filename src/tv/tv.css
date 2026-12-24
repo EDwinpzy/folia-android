@@ -88,6 +88,18 @@ img {
         0 0 24px rgba(167, 139, 250, 0.22);
 }
 
+/* Focus groups only scope D-pad navigation; their focusable children own the visible focus. */
+[data-tv-focus-group]:focus {
+    outline: none;
+}
+
+/* A status row spans the whole row but has nothing to activate, so it keeps navigation focus without a selected frame. */
+.tv-row-empty:focus {
+    border-color: rgba(255, 255, 255, 0.1);
+    outline: none;
+    box-shadow: none;
+}
+
 .tv-app,
 .tv-page {
     position: absolute;
@@ -3319,6 +3331,10 @@ img {
     background: linear-gradient(90deg, rgba(3, 3, 8, 0.3), rgba(3, 3, 8, 0.66));
 }
 
+.tv-app:not(.is-car) .tv-queue-overlay {
+    padding: var(--tv-safe-y) 0;
+}
+
 .tv-queue-panel {
     width: min(360px, 34vw);
     max-height: 100%;
@@ -3335,9 +3351,86 @@ img {
     padding-right: var(--tv-safe-x);
 }
 
+.tv-app:not(.is-car) .tv-queue-panel .tv-overlay-header {
+    min-height: clamp(48px, 6.4vh, 64px);
+    padding: clamp(6px, 1vh, 10px) var(--tv-safe-x) clamp(6px, 1vh, 10px) clamp(12px, 1vw, 18px);
+}
+
+.tv-app:not(.is-car) .tv-queue-panel .tv-overlay-header > div {
+    gap: 10px;
+}
+
+.tv-app:not(.is-car) .tv-queue-panel .tv-overlay-header .tv-overlay-icon {
+    width: 34px;
+    height: 34px;
+    flex-basis: 34px;
+    border-radius: 11px;
+}
+
+.tv-app:not(.is-car) .tv-queue-panel .tv-overlay-header .tv-overlay-icon svg {
+    width: 17px;
+    height: 17px;
+}
+
+.tv-app:not(.is-car) .tv-queue-panel .tv-overlay-header h2 {
+    font-size: clamp(17px, 1.05vw, 20px);
+}
+
+.tv-app:not(.is-car) .tv-queue-panel .tv-overlay-header > button {
+    width: 34px;
+    height: 34px;
+    flex-basis: 34px;
+}
+
 .tv-queue-panel .tv-overlay-list {
     flex: 1;
     padding-right: var(--tv-safe-x);
+}
+
+.tv-app:not(.is-car) .tv-queue-panel .tv-overlay-list {
+    padding: 6px var(--tv-safe-x) 6px 6px;
+    scroll-padding-block: 6px;
+}
+
+.tv-app:not(.is-car) .tv-queue-panel .tv-track-row {
+    min-height: 44px;
+    gap: 8px;
+    padding: 3px 8px;
+    border-radius: 11px;
+    contain-intrinsic-size: 44px;
+}
+
+.tv-app:not(.is-car) .tv-queue-panel .tv-track-row img,
+.tv-app:not(.is-car) .tv-queue-panel .tv-track-cover-fallback {
+    width: 32px;
+    height: 32px;
+    flex-basis: 32px;
+    border-radius: 7px;
+}
+
+.tv-app:not(.is-car) .tv-queue-panel .tv-track-index {
+    width: 20px;
+    flex-basis: 20px;
+    font-size: 10px;
+}
+
+.tv-app:not(.is-car) .tv-queue-panel .tv-track-index svg {
+    width: 14px;
+    height: 14px;
+}
+
+.tv-app:not(.is-car) .tv-queue-panel .tv-track-copy {
+    gap: 0;
+}
+
+.tv-app:not(.is-car) .tv-queue-panel .tv-track-copy strong {
+    font-size: 13px;
+    line-height: 1.25;
+}
+
+.tv-app:not(.is-car) .tv-queue-panel .tv-track-copy small {
+    font-size: 10px;
+    line-height: 1.25;
 }
 
 .tv-app.is-constrained .tv-hero-playing i,
@@ -3484,6 +3577,123 @@ img {
     .tv-queue-panel {
         width: min(390px, 72vw);
     }
+}
+
+/* TV home keeps the projector masthead and media rows compact so more cards fit on one screen. */
+.tv-app:not(.is-car) .tv-home-page {
+    --tv-home-safe-x: clamp(32px, 3.75vw, 72px);
+    --tv-home-card-w: clamp(136px, 14.5vw, 220px);
+    --tv-home-card-gap: clamp(8px, 0.85vw, 16px);
+    --tv-home-card-pad: clamp(7px, 0.75vw, 14px);
+    --tv-home-row-gap: clamp(14px, 2.6vh, 30px);
+}
+
+.tv-app:not(.is-car) .tv-home-page .tv-header {
+    min-height: clamp(76px, 8.6vh, 108px);
+    padding:
+        clamp(12px, 2vh, 24px)
+        var(--tv-home-safe-x)
+        clamp(8px, 1.2vh, 14px);
+    gap: clamp(10px, 1vw, 18px);
+}
+
+.tv-app:not(.is-car) .tv-home-page .tv-header .tv-hero {
+    width: clamp(240px, 24vw, 400px);
+    height: clamp(54px, 6.8vh, 76px);
+    gap: 8px;
+    padding: 6px 8px 6px 6px;
+    border-radius: 16px;
+}
+
+.tv-app:not(.is-car) .tv-home-page .tv-header .tv-hero-art {
+    width: clamp(40px, 5.4vh, 58px);
+    height: clamp(40px, 5.4vh, 58px);
+}
+
+.tv-app:not(.is-car) .tv-home-page .tv-header .tv-hero-title {
+    font-size: clamp(16px, 1.05vw, 21px);
+}
+
+.tv-app:not(.is-car) .tv-home-page .tv-header .tv-hero-meta {
+    font-size: clamp(11px, 0.66vw, 13px);
+}
+
+.tv-app:not(.is-car) .tv-home-page .tv-search-entry {
+    height: clamp(42px, 5vh, 54px);
+}
+
+.tv-app:not(.is-car) .tv-home-page .tv-account-orb {
+    width: clamp(40px, 4.5vh, 52px);
+    height: clamp(40px, 4.5vh, 52px);
+}
+
+.tv-app:not(.is-car) .tv-home-page .tv-home-content {
+    gap: var(--tv-home-row-gap);
+    padding:
+        clamp(8px, 1.5vh, 18px)
+        var(--tv-home-safe-x)
+        clamp(16px, 3vh, 36px);
+}
+
+.tv-app:not(.is-car) .tv-home-page .tv-row-heading {
+    gap: 12px;
+    margin-bottom: clamp(4px, 0.8vh, 10px);
+    padding: 0 3px;
+}
+
+.tv-app:not(.is-car) .tv-home-page .tv-row-heading h2 {
+    font-size: clamp(20px, 1.15vw, 26px);
+    line-height: 1.2;
+}
+
+.tv-app:not(.is-car) .tv-home-page .tv-row-heading span {
+    font-size: clamp(12px, 0.72vw, 15px);
+}
+
+.tv-app:not(.is-car) .tv-home-page .tv-row-scroll {
+    min-height: 0;
+    gap: var(--tv-home-card-gap);
+    padding:
+        clamp(8px, 1.2vh, 14px)
+        clamp(8px, 0.85vw, 16px)
+        clamp(10px, 1.5vh, 18px);
+    margin:
+        calc(clamp(8px, 1.2vh, 14px) * -1)
+        calc(clamp(8px, 0.85vw, 16px) * -0.25)
+        calc(clamp(10px, 1.5vh, 18px) * -1);
+}
+
+.tv-app:not(.is-car) .tv-home-page .tv-media-card,
+.tv-app:not(.is-car) .tv-home-page .tv-collection-card {
+    flex-basis: var(--tv-home-card-w);
+    width: var(--tv-home-card-w);
+    padding: var(--tv-home-card-pad);
+    border-radius: clamp(14px, 1vw, 20px);
+}
+
+.tv-app:not(.is-car) .tv-home-page .tv-media-cover,
+.tv-app:not(.is-car) .tv-home-page .tv-collection-cover {
+    border-radius: clamp(10px, 0.8vw, 16px);
+}
+
+.tv-app:not(.is-car) .tv-home-page .tv-media-copy {
+    gap: 2px;
+    padding: clamp(7px, 0.9vh, 12px) 2px 1px;
+}
+
+.tv-app:not(.is-car) .tv-home-page .tv-media-copy strong {
+    font-size: clamp(14px, 0.82vw, 18px);
+    line-height: 1.3;
+}
+
+.tv-app:not(.is-car) .tv-home-page .tv-media-copy small {
+    font-size: clamp(11px, 0.68vw, 15px);
+    line-height: 1.3;
+}
+
+.tv-app.is-constrained:not(.is-car) .tv-home-page .tv-media-card,
+.tv-app.is-constrained:not(.is-car) .tv-home-page .tv-collection-card {
+    contain-intrinsic-size: var(--tv-home-card-w) calc(var(--tv-home-card-w) + 44px);
 }
 
 /* Automotive surface: larger hit targets, less decoration and a driving-oriented quick console. */
@@ -4433,8 +4643,20 @@ html.legacy-flex-gap .tv-row-scroll > * + * {
     margin-left: clamp(18px, 1.25vw, 24px);
 }
 
+html.legacy-flex-gap .tv-app:not(.is-car) .tv-home-page .tv-home-content > * + * {
+    margin-top: var(--tv-home-row-gap);
+}
+
+html.legacy-flex-gap .tv-app:not(.is-car) .tv-home-page .tv-row-scroll > * + * {
+    margin-left: var(--tv-home-card-gap);
+}
+
 html.legacy-flex-gap .tv-media-copy > * + * {
     margin-top: 5px;
+}
+
+html.legacy-flex-gap .tv-app:not(.is-car) .tv-home-page .tv-media-copy > * + * {
+    margin-top: 2px;
 }
 
 html.legacy-flex-gap .tv-hero-eyebrow > * + * {

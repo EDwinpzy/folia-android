@@ -1,6 +1,6 @@
 // src/tv/TvApp.tsx
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { applyKeepScreenOn, readStoredKeepScreenOn } from '../services/androidKeepScreenOn';
 import { omni } from '../services/onlineMusic/omni';
 import { useNativeBackButton } from '../hooks/useNativeBackButton';
@@ -33,8 +33,10 @@ import { useTvPerformanceProfile } from './hooks/useTvPerformanceProfile';
 import { useTvPlayer } from './hooks/useTvPlayer';
 import { useTvRemote } from './hooks/useTvRemote';
 import { useTvVoicePlay } from './hooks/useTvVoicePlay';
+import { getPlaybackSongKey } from '../utils/appPlaybackGuards';
 import { clickFocusedTvElement } from './input/focusDom';
 import { isTvDirection, type TvRemoteAction } from './input/tvKeys';
+import { createTvPlaybackHorizontalGesture } from './input/tvPlaybackHorizontalGesture';
 import {
     createTvTrackSkipGesture,
     handleTvPlayerHorizontalAction,
@@ -44,9 +46,11 @@ import { shouldRevealTvPlayerChrome } from './model/tvPlayerChrome';
 import { selectTvVoiceNamedItem } from './model/tvVoiceEntry';
 import { selectTvVoicePlayQueue } from './model/tvVoicePlay';
 import {
+    isTvPlayerControlsVisible,
     resolveTvBackRoute,
     resolveTvEffectsRoute,
     resolveTvLayer,
+    resolveTvQueueRoute,
     TV_HOME_ROUTE,
     type TvRoute,
 } from './model/tvRoute';
@@ -92,6 +96,9 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
     const account = useTvAccount({ onProviderSwitch: player.pause });
     const library = useTvLibrary(account);
     const online = useTvOnlineHome(account, !isCar);
+    const { cancelRadioPlayback } = online;
+    const currentSongKey = player.currentSong ? getPlaybackSongKey(player.currentSong) : null;
+    const playbackHorizontalGesture = useMemo(createTvPlaybackHorizontalGesture, []);
     const trackSkipGestureRef = useRef(createTvTrackSkipGesture());
     const pendingChromeRevealTimerRef = useRef<number | null>(null);
     const [route, setRoute] = useState<TvRoute>(TV_HOME_ROUTE);
@@ -244,6 +251,7 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
     );
 
     const goBack = useCallback((): boolean => {
+        cancelRadioPlayback();
         if (route.overlay === 'login') {
             closeAccount();
             return true;
@@ -253,12 +261,25 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
         if (route.overlay === 'collection') setCollection(null);
         setRoute(next);
         return true;
-    }, [closeAccount, isCar, route]);
+    }, [cancelRadioPlayback, closeAccount, isCar, route]);
 
     const handleAction = useCallback((
         action: TvRemoteAction,
         { repeat }: { repeat: boolean },
     ): boolean => {
+        if (
+            !isCar && !chunkFailure && route.page === 'player' && route.overlay === null
+            && (action === 'left' || action === 'right')
+        ) {
+            if (!repeat) playbackHorizontalGesture.press(action, player);
+            return true;
+        }
+        if (action === 'back' || chunkFailure || route.page !== 'player' || route.overlay !== null) {
+            playbackHorizontalGesture.clear();
+        } else {
+            playbackHorizontalGesture.finish(player);
+        }
+
         if (action === 'back') {
             cancelPendingChromeReveal();
             trackSkipGestureRef.current.clear();
@@ -273,6 +294,14 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
         if (chunkFailure) {
             if (action === 'ok') return clickFocusedTvElement();
             if (isTvDirection(action)) return moveFocus(action);
+            return true;
+        }
+
+        if (!isCar && route.page === 'player' && action === 'menu') {
+            cancelPendingChromeReveal();
+            trackSkipGestureRef.current.clear();
+            if (route.overlay !== 'queue') console.info('[TV Player] Menu opened queue');
+            setRoute(resolveTvQueueRoute);
             return true;
         }
 
@@ -307,6 +336,8 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
         cancelPendingChromeReveal,
         chunkFailure,
         goBack,
+        isCar,
+        playbackHorizontalGesture,
         player,
         revealPlayerChrome,
         route,
@@ -314,8 +345,21 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
         schedulePlayerChromeReveal,
     ]);
 
+    useLayoutEffect(() => () => playbackHorizontalGesture.clear(), [
+        playbackHorizontalGesture,
+        route.page,
+        route.overlay,
+        chunkFailure,
+        currentSongKey,
+        player.currentIndex,
+    ]);
+
     useTvRemote({
         onAction: handleAction,
+        onRelease: action => {
+            if (action === 'left' || action === 'right') playbackHorizontalGesture.release(action, player);
+        },
+        onReset: playbackHorizontalGesture.clear,
         onHandledKey: () => {
             if (!chunkFailure && route.overlay === 'controls') touchControls();
         },
@@ -341,16 +385,18 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
     useEffect(() => () => cancelPendingChromeReveal(), [cancelPendingChromeReveal]);
 
     const openAccount = useCallback(() => {
+        cancelRadioPlayback();
         setLoginError(null);
         loginCompletionBaselineRef.current = account.lastLoginCompletion?.sessionId ?? null;
         setRoute(current => ({ ...current, overlay: 'login' }));
-    }, [account.lastLoginCompletion]);
+    }, [account.lastLoginCompletion, cancelRadioPlayback]);
 
     const openSearch = useCallback(() => {
+        cancelRadioPlayback();
         setRoute(current => (
             current.page === 'home' ? { ...current, overlay: 'search' } : current
         ));
-    }, []);
+    }, [cancelRadioPlayback]);
 
     const openPlayer = useCallback(() => {
         if (playerChunkPrefetchFailedRef.current) {
@@ -393,6 +439,7 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
     }, [nativePlayback.exitApp]);
 
     const activateHero = useCallback(() => {
+        cancelRadioPlayback();
         if (player.currentSong) {
             player.resumeCurrent();
             openPlayer();
@@ -409,14 +456,15 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
             return;
         }
         if (!account.isAuthenticated) openAccount();
-    }, [account.isAuthenticated, library.likedSongs, library.localSongs, openAccount, openPlayer, player]);
+    }, [account.isAuthenticated, cancelRadioPlayback, library.likedSongs, library.localSongs, openAccount, openPlayer, player]);
 
     const playTracks = useCallback((songs: SongResult[], startIndex: number) => {
         if (songs.length === 0) return;
+        cancelRadioPlayback();
         player.playQueue(songs, startIndex);
         setCollection(null);
         openPlayer();
-    }, [openPlayer, player]);
+    }, [cancelRadioPlayback, openPlayer, player]);
 
     const playPersonalFm = useCallback((
         songs: SongResult[],
@@ -529,9 +577,10 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
     });
 
     const openCollection = useCallback((nextCollection: ProviderCollection) => {
+        cancelRadioPlayback();
         setCollection(nextCollection);
         setRoute(current => ({ ...current, overlay: 'collection' }));
-    }, []);
+    }, [cancelRadioPlayback]);
 
     return (
         <div
@@ -585,7 +634,7 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
                     <Suspense fallback={<div className="tv-page tv-player-page" aria-busy="true" />}>
                         <TvPlayer
                             player={player}
-                            controlsOpen={route.overlay === 'controls' || route.overlay === 'queue'}
+                            controlsOpen={isTvPlayerControlsVisible(route, isCar)}
                             constrained={constrained}
                             isCar={isCar}
                             onOpenQueue={() => setRoute(current => ({ ...current, overlay: 'queue' }))}

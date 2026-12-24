@@ -91,12 +91,16 @@ const renderQueue = async (transport: TvAudioTransport) => {
     });
 };
 
+const settleQueue = async () => {
+    await Promise.resolve();
+};
+
 beforeEach(() => {
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
     useOnlineProviderAccountStore.setState({ activeProviderId: 'netease' });
-    mocks.getPersonalFm.mockReset();
+    mocks.getPersonalFm.mockReset().mockResolvedValue([]);
     mocks.getFromCache.mockReset().mockResolvedValue(null);
     mocks.saveToCache.mockReset().mockResolvedValue(undefined);
     mocks.retireBlobUrl.mockReset();
@@ -113,57 +117,147 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
+const seed = ['a', 'b', 'c', 'd', 'e'].map(onlineSong);
+const batchOf = (start: number) => Array.from({ length: 5 }, (_, i) => onlineSong(String(start + i)));
+const queueIds = () => queue.queue.map(song => song.id);
+
 describe('TV Personal FM queue', () => {
-    it('fetches and plays a new batch after the last queued track', async () => {
+    it('adds 20 unique songs at two remaining and keeps the current track playing', async () => {
         const transport = createTransport();
         await renderQueue(transport);
-
         await act(async () => {
-            queue.playPersonalFm([onlineSong('a'), onlineSong('b'), onlineSong('c')], launch);
-            await Promise.resolve();
+            queue.playPersonalFm(seed, launch);
+            await settleQueue();
         });
         await act(async () => {
-            queue.next();
-            queue.next();
-            await Promise.resolve();
+            queue.playQueueItem(2);
+            await settleQueue();
         });
-        expect(queue.currentSong?.id).toBe('c');
+        expect(mocks.getPersonalFm).not.toHaveBeenCalled();
 
-        mocks.getPersonalFm.mockResolvedValue([onlineSong('d')]);
+        mocks.getPersonalFm
+            .mockResolvedValueOnce(seed)
+            .mockResolvedValueOnce(batchOf(0))
+            .mockResolvedValueOnce([])
+            .mockResolvedValueOnce(batchOf(5))
+            .mockResolvedValueOnce(batchOf(10))
+            .mockResolvedValueOnce(batchOf(15));
         await act(async () => {
             queue.next();
-            await Promise.resolve();
-            await Promise.resolve();
+            await settleQueue();
         });
 
         expect(mocks.getPersonalFm).toHaveBeenCalledWith({ mode: 'DEFAULT', submode: null });
-        expect(queue.queue.map(song => song.id)).toEqual(['a', 'b', 'c', 'd']);
+        expect(mocks.getPersonalFm).toHaveBeenCalledTimes(6);
+        expect(queueIds()).toEqual([...seed.map(song => song.id), ...Array.from({ length: 20 }, (_, i) => String(i))]);
         expect(queue.currentSong?.id).toBe('d');
+        expect(transport.loadSource).toHaveBeenCalledTimes(3);
     });
 
-    it('does not replay the first track when the next batch has nothing new', async () => {
-        const transport = createTransport();
-        await renderQueue(transport);
+    it('joins the prefetch when next is pressed at the tail and advances once', async () => {
+        await renderQueue(createTransport());
+        await act(async () => {
+            queue.playPersonalFm(seed, launch);
+            await settleQueue();
+        });
+        let finish!: (songs: SongResult[]) => void;
+        mocks.getPersonalFm.mockReturnValueOnce(new Promise<SongResult[]>(resolve => { finish = resolve; }));
 
         await act(async () => {
-            queue.playPersonalFm([onlineSong('a'), onlineSong('b')], launch);
-            await Promise.resolve();
+            queue.playQueueItem(3);
+            await settleQueue();
         });
         await act(async () => {
             queue.next();
-            await Promise.resolve();
+            queue.next();
+            queue.next();
+            await settleQueue();
         });
-        expect(queue.currentSong?.id).toBe('b');
+        expect(queue.currentSong?.id).toBe('e');
+        expect(mocks.getPersonalFm).toHaveBeenCalledTimes(1);
 
-        mocks.getPersonalFm.mockResolvedValue([onlineSong('a'), onlineSong('b')]);
+        await act(async () => {
+            finish(batchOf(0));
+            await settleQueue();
+        });
+        expect(queue.currentSong?.id).toBe('0');
+        expect(queue.queue).toHaveLength(10);
+    });
+
+    it.each(['pause', 'seek'] as const)('does not advance after %s cancels a pending tail skip', async action => {
+        await renderQueue(createTransport());
+        await act(async () => {
+            queue.playPersonalFm(seed, launch);
+            await settleQueue();
+        });
+        let finish!: (songs: SongResult[]) => void;
+        mocks.getPersonalFm.mockReturnValueOnce(new Promise<SongResult[]>(resolve => { finish = resolve; }));
+        await act(async () => {
+            queue.playQueueItem(4);
+            await settleQueue();
+        });
         await act(async () => {
             queue.next();
-            await Promise.resolve();
-            await Promise.resolve();
+            if (action === 'pause') queue.pause();
+            else queue.seekBy(-10);
+            await settleQueue();
         });
+        await act(async () => {
+            finish(batchOf(0));
+            await settleQueue();
+        });
+        expect(queue.queue).toHaveLength(10);
+        expect(queue.currentSong?.id).toBe('e');
+    });
 
-        expect(queue.queue.map(song => song.id)).toEqual(['a', 'b']);
-        expect(queue.currentSong?.id).toBe('b');
+    it('retries prefetch on the last track after a penultimate-track request failed', async () => {
+        await renderQueue(createTransport());
+        await act(async () => {
+            queue.playPersonalFm(seed, launch);
+            await settleQueue();
+        });
+        let finish!: (songs: SongResult[]) => void;
+        mocks.getPersonalFm
+            .mockReturnValueOnce(new Promise<SongResult[]>(resolve => { finish = resolve; }))
+            .mockResolvedValueOnce([])
+            .mockResolvedValueOnce(batchOf(0));
+        await act(async () => {
+            queue.playQueueItem(3);
+            await settleQueue();
+        });
+        await act(async () => {
+            queue.next();
+            await settleQueue();
+        });
+        await act(async () => {
+            finish([]);
+            await settleQueue();
+        });
+        expect(queue.queue).toHaveLength(10);
+        expect(queue.currentSong?.id).toBe('e');
+    });
+
+    it('stops after repeated duplicate responses and never wraps the FM queue', async () => {
+        await renderQueue(createTransport());
+        await act(async () => {
+            queue.playPersonalFm(seed, launch);
+            await settleQueue();
+        });
+        mocks.getPersonalFm.mockResolvedValue(seed);
+        await act(async () => {
+            queue.playQueueItem(4);
+            await settleQueue();
+        });
+        expect(mocks.getPersonalFm).toHaveBeenCalledTimes(2);
+        expect(queue.error).toBeNull();
+
+        await act(async () => {
+            queue.next();
+            await settleQueue();
+        });
+        expect(mocks.getPersonalFm).toHaveBeenCalledTimes(4);
+        expect(queueIds()).toEqual(seed.map(song => song.id));
+        expect(queue.currentSong?.id).toBe('e');
         expect(queue.error).toBe('personal-fm-empty');
     });
 
@@ -172,7 +266,7 @@ describe('TV Personal FM queue', () => {
         await renderQueue(transport);
 
         await act(async () => {
-            queue.playPersonalFm([onlineSong('a'), onlineSong('b')], launch);
+            queue.playPersonalFm(seed, launch);
             await Promise.resolve();
         });
         await act(async () => {
@@ -185,16 +279,15 @@ describe('TV Personal FM queue', () => {
         });
         expect(queue.currentSong?.id).toBe('b');
 
-        mocks.getPersonalFm.mockResolvedValue([onlineSong('c')]);
+        mocks.getPersonalFm.mockResolvedValueOnce([onlineSong('f')]);
         await act(async () => {
-            queue.next();
-            await Promise.resolve();
-            await Promise.resolve();
+            queue.playQueueItem(3);
+            await settleQueue();
         });
 
-        expect(mocks.getPersonalFm).toHaveBeenCalledTimes(1);
-        expect(queue.queue.map(song => song.id)).toEqual(['a', 'b', 'c']);
-        expect(queue.currentSong?.id).toBe('c');
+        expect(mocks.getPersonalFm).toHaveBeenCalledTimes(3);
+        expect(queueIds()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+        expect(queue.currentSong?.id).toBe('d');
     });
 
     it('keeps FM mode when selecting an item from the current FM queue', async () => {
@@ -202,7 +295,7 @@ describe('TV Personal FM queue', () => {
         await renderQueue(transport);
 
         await act(async () => {
-            queue.playPersonalFm([onlineSong('a'), onlineSong('b')], launch);
+            queue.playPersonalFm(seed, launch);
             await Promise.resolve();
         });
         await act(async () => {
@@ -215,16 +308,15 @@ describe('TV Personal FM queue', () => {
         });
         expect(queue.currentSong?.id).toBe('b');
 
-        mocks.getPersonalFm.mockResolvedValue([onlineSong('c')]);
+        mocks.getPersonalFm.mockResolvedValueOnce([onlineSong('f')]);
         await act(async () => {
-            queue.next();
-            await Promise.resolve();
-            await Promise.resolve();
+            queue.playQueueItem(3);
+            await settleQueue();
         });
 
-        expect(mocks.getPersonalFm).toHaveBeenCalledTimes(1);
-        expect(queue.queue.map(song => song.id)).toEqual(['a', 'b', 'c']);
-        expect(queue.currentSong?.id).toBe('c');
+        expect(mocks.getPersonalFm).toHaveBeenCalledTimes(3);
+        expect(queueIds()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+        expect(queue.currentSong?.id).toBe('d');
     });
 
     it('ends FM when the active provider changes', async () => {
@@ -232,7 +324,7 @@ describe('TV Personal FM queue', () => {
         await renderQueue(transport);
 
         await act(async () => {
-            queue.playPersonalFm([onlineSong('a'), onlineSong('b')], launch);
+            queue.playPersonalFm(seed, launch);
             await Promise.resolve();
         });
         await act(async () => {
@@ -246,8 +338,9 @@ describe('TV Personal FM queue', () => {
             await Promise.resolve();
         });
         await act(async () => {
+            queue.playQueueItem(4);
             queue.next();
-            await Promise.resolve();
+            await settleQueue();
         });
 
         expect(mocks.getPersonalFm).not.toHaveBeenCalled();
