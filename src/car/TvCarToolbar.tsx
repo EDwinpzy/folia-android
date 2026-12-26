@@ -40,7 +40,13 @@ export const TvCarToolbar = ({
     };
 
     return (
-        <section id="tv-layer-car-console" className="tv-car-console" aria-label={t('tv.car.title')}>
+        <section
+            id="tv-layer-car-console"
+            className="tv-car-console"
+            aria-label={t('tv.car.title')}
+            data-tv-focus-group="car-transport"
+            data-tv-focus-axis="horizontal"
+        >
             <button
                 type="button"
                 className="tv-car-now-playing"
@@ -54,7 +60,6 @@ export const TvCarToolbar = ({
                 <strong>{song?.name || t('tv.car.noSong')}</strong>
                 <small aria-live="polite">{detail}</small>
             </button>
-            <CarSeekBar player={player} />
             <div className="tv-car-transport">
                 <button
                     type="button"
@@ -88,17 +93,18 @@ export const TvCarToolbar = ({
                 >
                     <SkipForward size={28} fill="currentColor" />
                 </button>
-                <button
-                    type="button"
-                    className="tv-car-queue"
-                    data-tv-focusable="true"
-                    data-tv-focus-key="car-open-queue"
-                    onClick={onOpenQueue}
-                    aria-label={t('tv.player.queue')}
-                >
-                    <ListMusic size={26} />
-                </button>
             </div>
+            <button
+                type="button"
+                className="tv-car-queue"
+                data-tv-focusable="true"
+                data-tv-focus-key="car-open-queue"
+                onClick={onOpenQueue}
+                aria-label={t('tv.player.queue')}
+            >
+                <ListMusic size={26} />
+            </button>
+            <CarSeekBar player={player} />
         </section>
     );
 };

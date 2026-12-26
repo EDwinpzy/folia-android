@@ -92,7 +92,7 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
     const performanceProfile = useTvPerformanceProfile();
     const constrained = isCar || performanceProfile.tier === 'constrained';
     useCarInitialFocus(isCar);
-    useCarInputModality(isCar);
+    const touchInput = useCarInputModality(isCar);
     const account = useTvAccount({ onProviderSwitch: player.pause });
     const library = useTvLibrary(account);
     const online = useTvOnlineHome(account, !isCar);
@@ -258,7 +258,9 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
             closeAccount();
             return true;
         }
-        const next = resolveTvBackRoute(route, { offerExit: !isCar });
+        const next = isCar && route.page === 'player' && route.overlay === 'controls'
+            ? TV_HOME_ROUTE
+            : resolveTvBackRoute(route, { offerExit: !isCar });
         if (!next) return false;
         if (route.overlay === 'collection') setCollection(null);
         setRoute(next);
@@ -405,8 +407,8 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
             setChunkFailure(true);
             return;
         }
-        setRoute(current => ({ ...current, page: 'player', overlay: null }));
-    }, []);
+        setRoute(current => ({ ...current, page: 'player', overlay: isCar ? 'controls' : null }));
+    }, [isCar]);
 
     const openCarQueue = useCallback(() => {
         setRoute(current => ({ ...current, overlay: 'queue' }));
@@ -460,12 +462,12 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
         if (!account.isAuthenticated) openAccount();
     }, [account.isAuthenticated, cancelRadioPlayback, library.likedSongs, library.localSongs, openAccount, openPlayer, player]);
 
-    const playTracks = useCallback((songs: SongResult[], startIndex: number) => {
+    const playTracks = useCallback((songs: SongResult[], startIndex: number, stayOnHome = false) => {
         if (songs.length === 0) return;
         cancelRadioPlayback();
         player.playQueue(songs, startIndex);
         setCollection(null);
-        openPlayer();
+        if (!stayOnHome) openPlayer();
     }, [cancelRadioPlayback, openPlayer, player]);
 
     const playPersonalFm = useCallback((
@@ -588,7 +590,7 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
         <div
             className={`tv-app${route.page === 'player' ? ' is-player' : ''}${
                 constrained ? ' is-constrained' : ''
-            }${isCar ? ' is-car' : ''}`}
+            }${isCar ? ' is-car' : ''}${touchInput ? ' is-touch-input' : ''}`}
             data-tv-performance-tier={performanceProfile.tier}
             data-tv-variant={variant}
         >
@@ -621,7 +623,7 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
                         onOpenQueue={openCarQueue}
                         onOpenAccount={openAccount}
                         onOpenSearch={openSearch}
-                        onPlayTracks={playTracks}
+                        onPlayTracks={(songs, index) => playTracks(songs, index, true)}
                         inert={route.overlay !== null}
                     />
                 ) : route.page === 'home' ? (

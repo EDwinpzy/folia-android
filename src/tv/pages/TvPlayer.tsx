@@ -56,6 +56,7 @@ export const TvPlayer = ({
     const coverUrl = resolveTvSongCoverUrl(song, TV_COVER_SIZE.backdrop);
     const artist = song ? getSongArtistLabel(song) : '';
     const album = song ? getSongAlbumLabel(song) : '';
+    const showCarArtwork = isCar && song && !player.lyrics?.lines.length && player.status !== 'error';
     const statusLabel = player.status === 'loading'
         ? t('tv.player.loading')
         : player.status === 'error'
@@ -140,7 +141,7 @@ export const TvPlayer = ({
             />
             {controlsOpen && (
                 <header className="tv-player-header" data-tv-player-chrome-part="header">
-                    <div className="tv-player-song">
+                    <div className="tv-player-song" hidden={Boolean(showCarArtwork)}>
                         <strong>{song?.name || t('tv.player.noSong')}</strong>
                         <small>{[artist, album].filter(Boolean).join(' · ') || (isCar && song ? t('localMusic.unknownArtist') : t('tv.home.chooseSong'))}</small>
                     </div>
@@ -174,6 +175,15 @@ export const TvPlayer = ({
                     currentTime={player.currentTime}
                     isPlayerChromeHidden={!controlsOpen}
                 />
+            ) : showCarArtwork && song ? (
+                <section className="car-player-artwork">
+                    <div>{coverUrl && <img src={coverUrl} alt="" decoding="async" />}</div>
+                    <div>
+                        <small>{t('tv.car.nowPlaying')}</small>
+                        <strong>{song.name}</strong>
+                        <span>{[artist, album].filter(Boolean).join(' · ') || t('localMusic.unknownArtist')}</span>
+                    </div>
+                </section>
             ) : (
                 <TvLyricStage
                     song={song}

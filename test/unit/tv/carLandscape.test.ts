@@ -90,6 +90,8 @@ it('opens the selected local track beyond the initial window with the complete q
     } as unknown as ComponentProps<typeof CarHome>;
     act(() => root.render(createElement(CarHome, props)));
     expect(container.querySelectorAll('.tv-media-card')).toHaveLength(CAR_HOME_ROW_SIZE);
+    container.querySelector<HTMLButtonElement>('[data-tv-focus-key="car-play-all"]')?.click();
+    expect(onPlayTracks).toHaveBeenCalledWith(tracks, 0);
     const more = container.querySelector<HTMLButtonElement>('.car-load-more');
     if (!more) throw new Error('Missing load more action');
     act(() => more.click());
@@ -131,4 +133,27 @@ it('distinguishes cancelling the picker from confirming an empty folder', async 
     });
     expect(status?.textContent).not.toBe(original);
     expect(refreshLocalSongs).not.toHaveBeenCalled();
+});
+
+it('keeps the queue separate and links an empty history to existing local music', () => {
+    const track = { id: 1, name: 'Drive', artists: [], durationMs: 92000 };
+    const onViewChange = vi.fn();
+    const onOpenQueue = vi.fn();
+    const props = {
+        account: { isAuthenticated: false },
+        library: { localSongs: [track], likedSongs: [], recentPlayedSongs: [] },
+        player: { ...makePlayer(), queue: [track, track] },
+        view: { section: 'recent', limit: CAR_HOME_ROW_SIZE },
+        onViewChange,
+        onOpenQueue,
+    } as unknown as ComponentProps<typeof CarHome>;
+    act(() => root.render(createElement(CarHome, props)));
+    expect(container.querySelectorAll('.tv-media-card')).toHaveLength(0);
+    container.querySelector<HTMLButtonElement>('[data-tv-focus-key="car-open-queue"]')?.click();
+    expect(onOpenQueue).toHaveBeenCalledOnce();
+    const rail = container.querySelector('[data-tv-focus-group="car-transport"]');
+    expect(rail?.getAttribute('data-tv-focus-axis')).toBe('horizontal');
+    expect(rail?.querySelector('[data-tv-focus-key="car-open-queue"]')).toBeTruthy();
+    container.querySelector<HTMLButtonElement>('[data-tv-focus-key="car-import"]')?.click();
+    expect(onViewChange).toHaveBeenCalledWith({ section: 'local', limit: CAR_HOME_ROW_SIZE });
 });

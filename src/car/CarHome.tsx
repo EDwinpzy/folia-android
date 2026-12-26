@@ -1,13 +1,13 @@
-import { Car, FolderOpen, Heart, History, Search, UserRound } from 'lucide-react';
+import { AudioLines, FolderOpen, Heart, History, Play, Search, UserRound } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { SongResult } from '../types';
 import { getPlaybackSongKey, isSamePlaybackSong } from '../utils/appPlaybackGuards';
-import { TvCarMediaGrid } from '../tv/components/TvCarMediaGrid';
+import { formatTvTime } from '../tv/model/tvLyricFill';
 import { TvHeader } from '../tv/components/TvHeader';
 import { TvSongCard } from '../tv/components/TvSongCard';
 import type { TvAccountModel } from '../tv/hooks/useTvAccount';
 import type { TvLibraryModel } from '../tv/hooks/useTvLibrary';
-import { CAR_HOME_ROW_SIZE, selectTvCarQueueWindow } from '../tv/model/tvCarHome';
+import { CAR_HOME_ROW_SIZE } from '../tv/model/tvCarHome';
 import type { TvPlayerModel } from '../tv/model/tvTypes';
 import { TvCarToolbar } from './TvCarToolbar';
 import { useCarLibraryActions } from './useCarLibraryActions';
@@ -16,7 +16,7 @@ import { useCarLibraryActions } from './useCarLibraryActions';
 const sections = [
     { id: 'recent', label: 'home.exploreRecent', icon: History },
     { id: 'liked', label: 'tv.home.liked', icon: Heart },
-    { id: 'local', label: 'localMusic.folder', icon: FolderOpen },
+    { id: 'local', label: 'libraryTui.sourceLocal', icon: FolderOpen },
 ] as const;
 
 export type CarLibraryView = {
@@ -53,8 +53,6 @@ export const CarHome = ({
         liked: library.likedSongs,
         local: library.localSongs,
     }[section];
-    const queue = selectTvCarQueueWindow(player.queue, player.currentIndex);
-    const showQueue = section === 'recent' && queue.songs.length > 1;
     const needsLogin = section === 'liked' && !account.isAuthenticated;
     const loading = (section === 'liked' && library.isLoadingLiked)
         || (section === 'local' && library.isLoadingLocal);
@@ -70,6 +68,9 @@ export const CarHome = ({
         error: t('tv.car.actionFailed'),
     }[result.status];
 
+    const openLocal = () => onViewChange({ section: 'local', limit: CAR_HOME_ROW_SIZE });
+    const title = sections.find(item => item.id === section) ?? sections[0];
+
     return (
         <div id="tv-layer-home" data-tv-layer="home" className="tv-page tv-home-page" inert={inert || undefined}>
             <TvHeader
@@ -79,112 +80,98 @@ export const CarHome = ({
                 onOpenAccount={onOpenAccount}
                 onOpenSearch={onOpenSearch}
             >
-                <div className="tv-car-header-brand">
-                    <span className="tv-car-header-mark" aria-hidden="true"><Car size={26} /></span>
-                    <span><strong>{t('tv.car.brand')}</strong><small>{t('tv.car.title')}</small></span>
+                <div className="car-brand">
+                    <AudioLines size={32} aria-hidden="true" />
+                    {t('tv.car.brand')}
                 </div>
             </TvHeader>
+            <nav className="car-rail" data-tv-focus-group="car-sections" data-tv-focus-axis="vertical">
+                {sections.map(({ id, label, icon: Icon }) => (
+                    <button
+                        key={id}
+                        type="button"
+                        data-tv-focusable="true"
+                        data-tv-focus-key={`car-section-${id}`}
+                        aria-pressed={section === id}
+                        onClick={() => {
+                            if (id !== section) onViewChange({ section: id, limit: CAR_HOME_ROW_SIZE });
+                        }}
+                    >
+                        <Icon size={26} />
+                        <span>{t(label)}</span>
+                    </button>
+                ))}
+            </nav>
+            <main className="car-library-body" key={section} data-tv-focus-container="home-body">
+                <div className={`car-scenery${tracks.length ? '' : ' is-empty'}`}>
+                    <h1>{t(title.label)}</h1>
+                    <span role="status">
+                        {section === 'local' && importStatus || (loading ? t('tv.home.loading')
+                            : tracks.length ? t('tv.common.trackCount', { count: tracks.length }) : emptyLabel)}
+                    </span>
+                    <div className="car-actions">
+                        {tracks.length > 0 ? (
+                            <button type="button" data-tv-focusable="true" data-tv-focus-key="car-play-all"
+                                onClick={() => onPlayTracks(tracks, 0)}>
+                                <Play size={20} fill="currentColor" />{t('tv.collection.playAll')}
+                            </button>
+                        ) : !loading && section !== 'local' && (
+                            <button type="button" data-tv-focusable="true" data-tv-focus-key="car-empty-action"
+                                onClick={needsLogin ? onOpenAccount : onOpenSearch}>
+                                {needsLogin ? <UserRound size={22} /> : <Search size={22} />}
+                                {needsLogin ? t('tv.home.login') : t('tv.search.action')}
+                            </button>
+                        )}
+                        {(section === 'local' || (section === 'recent' && !tracks.length)) && (
+                            <div className="car-import">
+                                <button type="button" data-tv-focusable="true" data-tv-focus-key="car-import"
+                                    disabled={Boolean(busy) || library.isLoadingLocal}
+                                    onClick={() => {
+                                        if (section !== 'local') openLocal();
+                                        if (section === 'local' || !library.localSongs.length) void importMusic();
+                                    }}>
+                                    <FolderOpen size={21} />
+                                    {busy ? t('tv.car.importing') : section === 'recent' && library.localSongs.length
+                                        ? t('libraryTui.sourceLocal') : t('tv.car.import')}
+                                </button>
+                            </div>
+                        )}
+                    </div>
+                </div>
+                <div className="car-tracks" data-tv-focus-group={`home-${section}`} data-tv-focus-axis="vertical">
+                    {tracks.slice(0, limit).map((song, index) => {
+                        const key = getPlaybackSongKey(song);
+                        return (
+                            <div className="car-row" key={key}>
+                                <TvSongCard
+                                    focusKey={`home-${section}-${key}`}
+                                    song={song}
+                                    isCurrent={isSamePlaybackSong(player.currentSong, song)}
+                                    onActivate={() => onPlayTracks(tracks, index)}
+                                />
+                                <span>{song.durationMs > 0 ? formatTvTime(song.durationMs / 1000) : ''}</span>
+                            </div>
+                        );
+                    })}
+                </div>
+                {tracks.length > limit && (
+                    <button
+                        type="button"
+                        className="car-load-more"
+                        data-tv-focusable="true"
+                        data-tv-focus-key="car-load-more"
+                        onClick={() => onViewChange({ section, limit: limit + CAR_HOME_ROW_SIZE })}
+                    >
+                        {t('home.loadMore')}
+                    </button>
+                )}
+            </main>
             <TvCarToolbar
                 player={player}
                 onActivateHero={onActivateHero}
                 onOpenPlayer={player.currentSong ? onOpenPlayer : onOpenSearch}
                 onOpenQueue={onOpenQueue}
             />
-            <main className="car-library">
-                <nav data-tv-focus-group="car-sections" data-tv-focus-axis="horizontal">
-                    {sections.map(({ id, label, icon: Icon }) => (
-                        <button
-                            key={id}
-                            type="button"
-                            data-tv-focusable="true"
-                            data-tv-focus-key={`car-section-${id}`}
-                            aria-pressed={section === id}
-                            onClick={() => {
-                                if (id === section) return;
-                                onViewChange({ section: id, limit: CAR_HOME_ROW_SIZE });
-                            }}
-                        >
-                            <Icon size={22} />
-                            <span>{t(label)}</span>
-                        </button>
-                    ))}
-                </nav>
-                <div className="car-library-body" key={section} data-tv-focus-container="home-body">
-                    {section === 'local' && (
-                        <div className="car-import">
-                            <button
-                                type="button"
-                                data-tv-focusable="true"
-                                data-tv-focus-key="car-import"
-                                disabled={Boolean(busy) || loading}
-                                onClick={() => void importMusic()}
-                            >
-                                <FolderOpen size={22} />
-                                {busy ? t('tv.car.importing') : t('tv.car.import')}
-                            </button>
-                            <span role="status">{importStatus || t('tv.common.trackCount', { count: tracks.length })}</span>
-                        </div>
-                    )}
-                    {tracks.length > 0 ? (
-                        <TvCarMediaGrid focusGroup={`home-${section}`}>
-                            {tracks.slice(0, limit).map((song, index) => {
-                                const key = getPlaybackSongKey(song);
-                                return (
-                                    <TvSongCard
-                                        key={key}
-                                        focusKey={`home-${section}-${key}`}
-                                        song={song}
-                                        isCurrent={isSamePlaybackSong(player.currentSong, song)}
-                                        onActivate={() => onPlayTracks(tracks, index)}
-                                    />
-                                );
-                            })}
-                        </TvCarMediaGrid>
-                    ) : !showQueue && (
-                        <div className="car-empty">
-                            <strong>{loading ? t('tv.home.loading') : emptyLabel}</strong>
-                            {!loading && section !== 'local' && (
-                                <button
-                                    type="button"
-                                    data-tv-focusable="true"
-                                    data-tv-focus-key="car-empty-action"
-                                    onClick={needsLogin ? onOpenAccount : onOpenSearch}
-                                >
-                                    {needsLogin ? <UserRound size={22} /> : <Search size={22} />}
-                                    {needsLogin ? t('tv.home.login') : t('tv.search.action')}
-                                </button>
-                            )}
-                        </div>
-                    )}
-                    {tracks.length > limit && (
-                        <button
-                            type="button"
-                            className="car-load-more"
-                            data-tv-focusable="true"
-                            data-tv-focus-key="car-load-more"
-                            onClick={() => onViewChange({ section, limit: limit + CAR_HOME_ROW_SIZE })}
-                        >
-                            {t('home.loadMore')}
-                        </button>
-                    )}
-                    {showQueue && (
-                        <TvCarMediaGrid title={t('tv.player.queue')} focusGroup="home-car-queue">
-                            {queue.songs.map((song, offset) => {
-                                const index = queue.startIndex + offset;
-                                return (
-                                    <TvSongCard
-                                        key={`${song.id}-${index}`}
-                                        song={song}
-                                        focusKey={`home-car-queue-${index}`}
-                                        isCurrent={index === player.currentIndex}
-                                        onActivate={() => player.playQueueItem(index)}
-                                    />
-                                );
-                            })}
-                        </TvCarMediaGrid>
-                    )}
-                </div>
-            </main>
         </div>
     );
 };
