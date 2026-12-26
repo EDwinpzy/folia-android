@@ -212,6 +212,7 @@ export default {
       "trackCount_other": "{{count}} 首"
     },
     "car": {
+      "brand": "Folia Music",
       "title": "车载音乐",
       "subtitle": "方向盘、触控与大屏",
       "nowPlaying": "当前播放",

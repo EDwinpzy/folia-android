@@ -1,6 +1,45 @@
 
 
 export default {
+  "tv": {
+    "common": {
+      "trackCount_other": "{{count}} lagu"
+    },
+    "car": {
+      "brand": "Folia Music",
+      "title": "Mode mobil",
+      "noSong": "Belum ada lagu diputar",
+      "import": "Impor musik",
+      "importing": "Mengimpor…",
+      "unavailable": "Tidak tersedia di perangkat ini",
+      "actionFailed": "Gagal. Coba lagi.",
+      "empty": "Tidak ada lagu untuk diimpor",
+      "preparing": "Menyiapkan lagu…"
+    },
+    "home": {
+      "liked": "Lagu favorit",
+      "login": "Masuk",
+      "signedIn": "Sudah masuk",
+      "chooseSong": "Pilih lagu untuk memulai",
+      "loading": "Memuat…",
+      "loginForLiked": "Masuk untuk melihat lagu favorit",
+      "likedError": "Gagal memuat lagu favorit",
+      "likedEmpty": "Belum ada lagu favorit"
+    },
+    "player": {
+      "play": "Putar",
+      "pause": "Jeda",
+      "previous": "Sebelumnya",
+      "next": "Berikutnya",
+      "queue": "Antrean",
+      "queueEmpty": "Antrean kosong",
+      "playbackFailed": "Pemutaran gagal"
+    },
+    "search": {
+      "action": "Cari",
+      "open": "Cari lagu, artis, atau album"
+    }
+  },
   "appleMusic": {
     "libraryPlaylistName": "Semua lagu"
   },

@@ -9,6 +9,7 @@ import { useOnlineProviderAccountStore } from '../stores/useOnlineProviderAccoun
 import { TvApp } from '../tv/TvApp';
 import { hydrateTvProviderAccount } from '../tv/services/tvProviderData';
 import '../tv/tv.css';
+import './car.css';
 
 // @ts-ignore The online provider adapters expect Node's Buffer during request signing.
 globalThis.Buffer = Buffer;

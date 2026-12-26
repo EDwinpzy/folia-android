@@ -1,0 +1,505 @@
+/* Landscape head units share the TV rendering engine, with a driver-side transport panel. */
+.tv-app.is-car {
+    --car-gap: clamp(12px, 2vw, 36px);
+    --tv-safe-x: clamp(14px, 2.5vw, 54px);
+    --tv-safe-y: clamp(10px, 2.5vh, 32px);
+    --tv-control-dock-h: clamp(136px, 18vh, 152px);
+    --tv-text-faint: #aaa8bb;
+}
+
+.tv-app.is-car .tv-home-page {
+    grid-template-columns: minmax(270px, 34%) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: var(--tv-safe-y) var(--car-gap);
+    padding: var(--tv-safe-y) var(--tv-safe-x);
+    background: radial-gradient(ellipse at 0 0, #27223f, transparent 65%), #0b0c13;
+}
+
+.tv-app.is-car .tv-home-page .tv-header {
+    grid-area: 1 / 1 / 2 / -1;
+    grid-template-areas: none;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 40%) auto;
+    min-height: 0;
+    padding: 0;
+}
+
+.tv-app.is-car .tv-header > .tv-search-entry,
+.tv-app.is-car .tv-header > .tv-account-orb {
+    grid-area: auto;
+}
+
+.tv-app.is-car .tv-header .tv-search-entry span,
+.tv-car-now-playing strong,
+.tv-car-now-playing small,
+.car-library nav span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.tv-car-header-brand {
+    display: grid;
+    grid-template-columns: auto 1fr;
+}
+
+.car-load-more {
+    min-height: 56px;
+    border-radius: 16px;
+    background: #ffffff12;
+    text-align: center;
+}
+
+.tv-car-console {
+    min-height: 0;
+    display: grid;
+    grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr);
+    padding: clamp(14px, 2.7vh, 30px) clamp(10px, 1.6vw, 30px);
+    border-radius: clamp(22px, 2.2vw, 36px);
+    border: 1px solid var(--tv-line);
+    background: linear-gradient(160deg, #393452, #1b1b2b 65%, #181823);
+}
+
+.tv-car-now-playing {
+    min-height: 0;
+    display: grid;
+    grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(4px, 1vh, 12px);
+    border-radius: 16px;
+    text-align: center;
+}
+
+.tv-car-art {
+    position: relative;
+    justify-self: center;
+    width: min(100%, 24vw, 38vh);
+    height: 100%;
+    max-height: min(24vw, 38vh);
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-radius: 22px;
+    background: radial-gradient(circle, #443766, #29263f);
+}
+
+.tv-car-art img {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.tv-car-art svg {
+    box-sizing: content-box;
+    width: min(6vw, 10vh);
+    height: min(6vw, 10vh);
+    padding: min(5vw, 8vh);
+    border-radius: 50%;
+    background:
+        radial-gradient(circle, #9d80ee 32%, transparent 33%),
+        repeating-radial-gradient(circle, transparent 0 4px, #ffffff0d 5px 6px),
+        conic-gradient(#191722, #56506c, #181720, #534d68, #191722);
+    box-shadow: 0 10px 28px #0005;
+}
+
+.tv-car-now-playing strong {
+    margin-top: 1vh;
+    font-size: clamp(19px, 2vw, 38px);
+}
+
+.tv-car-now-playing small {
+    color: #c0bdd2;
+    font-size: clamp(15px, 1.25vw, 24px);
+}
+
+.tv-car-transport {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr 1fr;
+    justify-items: center;
+    align-items: center;
+    margin-top: 1vh;
+}
+
+.tv-car-transport button,
+.car-home-button {
+    display: grid;
+    place-items: center;
+    width: clamp(48px, 4.8vw, 80px);
+    height: clamp(48px, 4.8vw, 80px);
+    border-radius: 50%;
+}
+
+.tv-car-transport button:disabled {
+    opacity: 0.35;
+}
+
+.tv-car-transport .is-primary {
+    width: clamp(62px, 6.5vw, 96px);
+    height: clamp(62px, 6.5vw, 96px);
+    background: #e0d6ff;
+    color: #211738;
+}
+
+.tv-car-queue,
+.car-home-button {
+    background: #ffffff10;
+}
+
+.car-seek {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    color: #c1bed1;
+    font-size: clamp(13px, 1.1vw, 20px);
+    font-variant-numeric: tabular-nums;
+}
+
+.car-seek input {
+    -webkit-appearance: none;
+    width: 100%;
+    min-width: 0;
+    height: 48px;
+    margin: 0;
+    background: transparent;
+    touch-action: none;
+}
+
+.car-seek input::-webkit-slider-runnable-track {
+    height: 6px;
+    border-radius: 6px;
+    background: linear-gradient(to right, #c4afff var(--played, 0%), #ffffff30 var(--played, 0%));
+}
+
+.car-seek input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 20px;
+    height: 20px;
+    margin-top: -7px;
+    background: #eee8ff;
+    border-radius: 50%;
+}
+
+.car-seek input:disabled::-webkit-slider-thumb {
+    visibility: hidden;
+}
+
+.car-library {
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+    gap: var(--tv-safe-y);
+}
+
+.car-library nav {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding: 5px;
+    background: #ffffff0b;
+    border-radius: 20px;
+}
+
+.car-library nav button,
+.car-empty button,
+.car-import button {
+    display: grid;
+    grid-template-columns: auto minmax(0, max-content);
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+    min-height: clamp(52px, 7.8vh, 78px);
+    padding: 0 12px;
+    border-radius: 16px;
+    color: #bbb9ca;
+    font-weight: 600;
+    font-size: clamp(16px, 1.4vw, 24px);
+}
+
+.car-library nav button[aria-pressed="true"],
+.car-import button,
+.car-empty button {
+    background: #42365f;
+    color: #f3edff;
+}
+
+.car-library-body {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    scroll-padding: 8px;
+}
+
+.car-library-body > * {
+    flex: none;
+}
+
+.car-library-body > * + * {
+    margin-top: var(--tv-safe-y);
+}
+
+.car-library-body .car-empty {
+    flex: 1 0 auto;
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 22px;
+    padding: 12px;
+    text-align: center;
+    font-size: clamp(19px, 1.8vw, 32px);
+}
+
+.car-empty button,
+.car-import button {
+    background: #d5c6ff;
+    color: #24163f;
+    padding: 0 24px;
+}
+
+.car-import {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 16px;
+    color: #c2bcd1;
+}
+
+.car-library .tv-car-media-grid {
+    margin: 0;
+    padding: 4px;
+    gap: clamp(8px, 1vw, 20px);
+}
+
+.tv-app.is-car .tv-car-media-grid .tv-media-card {
+    padding: 6px;
+    content-visibility: visible;
+}
+
+.tv-app.is-car .tv-car-media-grid .tv-media-cover {
+    height: clamp(90px, 12vw, 240px);
+    aspect-ratio: auto;
+}
+
+.tv-app.is-car .tv-car-media-grid .tv-media-copy {
+    padding: 8px 4px;
+}
+
+.tv-app.is-car .tv-car-media-grid .tv-media-copy strong {
+    font-size: clamp(16px, 1.25vw, 24px);
+}
+
+/* Keep the seek target clear of the transport buttons and the lyrics. */
+.tv-app.is-car .tv-control-dock {
+    padding-block: 0 8px;
+    row-gap: 0;
+}
+
+.tv-app.is-car .tv-control-main {
+    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+.tv-app.is-car .tv-control-transport {
+    grid-column: 3;
+    gap: 8px;
+}
+
+.tv-app.is-car .tv-control-utilities {
+    grid-column: 4;
+    gap: 8px;
+}
+
+html.legacy-flex-gap .tv-app.is-car .tv-control-buttons button + button {
+    margin-left: 8px;
+}
+
+.tv-app.is-car .tv-queue-overlay {
+    padding: var(--tv-safe-y) 0;
+}
+
+.tv-app.is-car .tv-queue-panel {
+    width: min(620px, max(440px, 42vw), 94vw);
+}
+
+.tv-app.is-car .tv-overlay-header > button {
+    width: 52px;
+    height: 52px;
+    flex-basis: 52px;
+}
+
+.tv-app.is-car .tv-overlay-header {
+    flex: none;
+    min-height: 64px;
+}
+
+.tv-app.is-car .tv-login-panel {
+    height: min(90vh, 840px);
+}
+
+.tv-app.is-car .tv-account-layout {
+    grid-template-rows: minmax(0, 1fr);
+}
+
+.tv-app.is-car .tv-account-detail {
+    overflow: auto;
+}
+
+.tv-app.is-car .tv-account-detail > * {
+    margin-block: auto;
+    min-width: 0;
+    flex-shrink: 0;
+}
+
+html.legacy-flex-gap .is-car .tv-track-row > * + *,
+html.legacy-flex-gap .is-car .tv-overlay-header > div > * + *,
+html.legacy-flex-gap .is-car .tv-search-bar > * + *,
+html.legacy-flex-gap .is-car .tv-search-field input,
+html.legacy-flex-gap .is-car .tv-login-body > * + * {
+    margin-left: 12px;
+}
+
+html.legacy-flex-gap .is-car .tv-overlay button > svg {
+    margin-right: 6px;
+}
+
+html.legacy-flex-gap .is-car .tv-overlay .tv-overlay-close > svg {
+    margin-right: 0;
+}
+
+html.legacy-flex-gap .is-car .tv-account-intro > * + *,
+html.legacy-flex-gap .is-car .tv-account-pending > * + *,
+html.legacy-flex-gap .is-car .tv-login-status > * + * {
+    margin-top: 12px;
+}
+
+@media (min-width: 601px) {
+    html.legacy-flex-gap .is-car .tv-provider-option + .tv-provider-option {
+        margin-top: 8px;
+    }
+}
+
+@media (max-width: 960px), (max-height: 540px) {
+    .tv-app.is-car .tv-header .tv-search-entry,
+    .tv-app.is-car .tv-header .tv-account-orb {
+        height: 48px;
+    }
+
+    .tv-app.is-car .tv-header .tv-account-orb {
+        width: 48px;
+    }
+
+    .tv-car-header-brand {
+        grid-template-columns: 1fr;
+    }
+
+    .tv-car-header-brand small,
+    .tv-car-header-mark,
+    .car-library nav svg {
+        display: none;
+    }
+
+    .car-library nav button {
+        grid-template-columns: minmax(0, auto);
+        min-height: 48px;
+        padding-inline: 4px;
+        font-size: 15px;
+        text-align: center;
+    }
+
+    .tv-app.is-car .tv-account-layout {
+        grid-template-columns: minmax(200px, 32%) minmax(0, 1fr);
+    }
+
+    .tv-app.is-car .tv-provider-option {
+        grid-template-columns: 36px minmax(0, 1fr);
+        min-height: 64px;
+        gap: 8px;
+        padding: 6px;
+    }
+
+    .tv-app.is-car .tv-provider-action {
+        display: none;
+    }
+
+    .tv-app.is-car .tv-provider-mark {
+        width: 36px;
+        height: 36px;
+    }
+
+    .tv-app.is-car .tv-search-panel {
+        height: 100%;
+    }
+
+    .tv-app.is-car .tv-search-field,
+    .tv-app.is-car .tv-search-submit {
+        height: 50px;
+        min-height: 50px;
+        min-width: 0;
+    }
+
+    .tv-app.is-car .tv-track-row {
+        min-height: 68px;
+        padding: 6px 10px;
+        gap: 10px;
+    }
+
+    .tv-app.is-car .tv-track-row img,
+    .tv-app.is-car .tv-track-cover-fallback {
+        width: 48px;
+        height: 48px;
+        flex-basis: 48px;
+    }
+}
+
+@media (max-width: 760px) {
+    .tv-app.is-car .tv-control-song {
+        display: none;
+    }
+
+    .tv-app.is-car .tv-control-main {
+        grid-template-columns: auto 1fr auto;
+    }
+
+    .tv-app.is-car .tv-control-transport {
+        grid-column: 2;
+    }
+
+    .tv-app.is-car .tv-control-utilities {
+        grid-column: 3;
+    }
+}
+
+@media (max-width: 600px) {
+    .tv-app.is-car .tv-account-layout {
+        grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+    }
+
+    .tv-app.is-car .tv-home-page {
+        grid-template-columns: 230px minmax(0, 1fr);
+    }
+
+    .car-library .tv-car-media-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .car-import {
+        grid-template-columns: 1fr;
+        gap: 6px;
+    }
+}
+
+@media (max-height: 420px) {
+    .tv-car-console {
+        padding-block: 8px;
+    }
+
+    .tv-car-now-playing small {
+        display: none;
+    }
+
+    .tv-car-art svg {
+        width: 28px;
+        height: 28px;
+        padding: 20px;
+    }
+}

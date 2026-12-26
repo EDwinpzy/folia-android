@@ -38,7 +38,7 @@ export const useCarLibraryActions = (
 
     const run = useCallback(async (
         kind: CarLibraryActionKind,
-        action: () => Promise<CarLibraryActionResult>,
+        action: () => Promise<CarLibraryActionResult | null>,
     ) => {
         if (busyRef.current) return;
         busyRef.current = true;
@@ -75,7 +75,16 @@ export const useCarLibraryActions = (
             if (!isAndroidNativeRuntime()) {
                 return { kind: 'import', status: 'unavailable' };
             }
-            await pickAndroidLocalMusic();
+            try {
+                const imported = await pickAndroidLocalMusic();
+                if (!imported.length) return null;
+            } catch (error) {
+                // The Android folder picker reports a confirmed folder without readable audio this way.
+                if (error instanceof Error && error.message === 'Picker returned RESULT_OK without a readable document uri') {
+                    return { kind: 'import', status: 'empty' };
+                }
+                throw error;
+            }
             const count = await refreshLocalSongs();
             return {
                 kind: 'import',

@@ -24,6 +24,8 @@ export const TvPlayer = ({
     controlsOpen,
     constrained,
     isCar = false,
+    onSeekingChange,
+    onHome,
     onOpenQueue,
     onOpenEffects,
     onRevealControls,
@@ -34,6 +36,8 @@ export const TvPlayer = ({
     controlsOpen: boolean;
     constrained: boolean;
     isCar?: boolean;
+    onSeekingChange?: (seeking: boolean) => void;
+    onHome?: () => void;
     onOpenQueue: () => void;
     onOpenEffects?: () => void;
     onRevealControls: () => void;
@@ -118,6 +122,7 @@ export const TvPlayer = ({
             data-tv-layer="player"
             data-tv-player-chrome={controlsOpen ? 'visible' : 'hidden'}
             className="tv-page tv-player-page"
+            onKeyDown={isCar && controlsOpen ? onRevealControls : undefined}
             onPointerDown={handlePointerDown}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerCancel}
@@ -137,7 +142,7 @@ export const TvPlayer = ({
                 <header className="tv-player-header" data-tv-player-chrome-part="header">
                     <div className="tv-player-song">
                         <strong>{song?.name || t('tv.player.noSong')}</strong>
-                        <small>{[artist, album].filter(Boolean).join(' · ') || t('tv.home.chooseSong')}</small>
+                        <small>{[artist, album].filter(Boolean).join(' · ') || (isCar && song ? t('localMusic.unknownArtist') : t('tv.home.chooseSong'))}</small>
                     </div>
                     {(statusLabel || like.notice) && (
                         <div className="tv-player-mode tv-player-status" aria-live="polite">
@@ -183,6 +188,8 @@ export const TvPlayer = ({
                     player={player}
                     like={like}
                     constrained={constrained}
+                    onSeekingChange={onSeekingChange}
+                    onHome={onHome}
                     onOpenQueue={onOpenQueue}
                     onOpenEffects={onOpenEffects}
                     onPrevious={isCar ? player.skipPrevious : player.previous}

@@ -7,7 +7,7 @@ import { useNativeBackButton } from '../hooks/useNativeBackButton';
 import { canRetryLogin } from '../library/core/account/accountRules';
 import { useCarInitialFocus } from '../car/useCarInitialFocus';
 import { useCarInputModality } from '../car/useCarInputModality';
-import { TvCarToolbar } from '../car/TvCarToolbar';
+import { CarHome, initialCarView } from '../car/CarHome';
 import {
     DAILY_RECOMMENDATIONS_CARD_ID,
     PERSONAL_FM_CARD_ID,
@@ -101,6 +101,8 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
     const playbackHorizontalGesture = useMemo(createTvPlaybackHorizontalGesture, []);
     const trackSkipGestureRef = useRef(createTvTrackSkipGesture());
     const pendingChromeRevealTimerRef = useRef<number | null>(null);
+    const [carSeeking, setCarSeeking] = useState(false);
+    const [carView, setCarView] = useState(initialCarView);
     const [route, setRoute] = useState<TvRoute>(TV_HOME_ROUTE);
     const [collection, setCollection] = useState<ProviderCollection | null>(null);
     const [loginError, setLoginError] = useState<string | null>(null);
@@ -200,7 +202,7 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
 
     const hideControls = useCallback(() => closeControls(), [closeControls]);
     const touchControls = useTvControlsAutoHide({
-        active: !chunkFailure && route.page === 'player' && route.overlay === 'controls',
+        active: !chunkFailure && !carSeeking && route.page === 'player' && route.overlay === 'controls',
         onHide: hideControls,
         timeoutMs: isCar ? 10_000 : undefined,
     });
@@ -607,7 +609,22 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
                 key={route.page}
                 onChunkError={reportChunkFailure}
             >
-                {route.page === 'home' ? (
+                {route.page === 'home' && isCar ? (
+                    <CarHome
+                        account={account}
+                        library={library}
+                        player={player}
+                        view={carView}
+                        onViewChange={setCarView}
+                        onActivateHero={library.localSongs.length || library.likedSongs.length ? activateHero : openSearch}
+                        onOpenPlayer={openPlayer}
+                        onOpenQueue={openCarQueue}
+                        onOpenAccount={openAccount}
+                        onOpenSearch={openSearch}
+                        onPlayTracks={playTracks}
+                        inert={route.overlay !== null}
+                    />
+                ) : route.page === 'home' ? (
                     <TvHome
                         account={account}
                         library={library}
@@ -619,15 +636,6 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
                         onPlayTracks={playTracks}
                         onPlayPersonalFm={playPersonalFm}
                         onOpenCollection={openCollection}
-                        isCar={isCar}
-                        carConsole={isCar ? (
-                            <TvCarToolbar
-                                player={player}
-                                onActivateHero={activateHero}
-                                onOpenPlayer={openPlayer}
-                                onOpenQueue={openCarQueue}
-                            />
-                        ) : undefined}
                         inert={route.overlay !== null}
                     />
                 ) : (
@@ -637,6 +645,8 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
                             controlsOpen={isTvPlayerControlsVisible(route, isCar)}
                             constrained={constrained}
                             isCar={isCar}
+                            onSeekingChange={isCar ? setCarSeeking : undefined}
+                            onHome={isCar ? () => setRoute(TV_HOME_ROUTE) : undefined}
                             onOpenQueue={() => setRoute(current => ({ ...current, overlay: 'queue' }))}
                             onOpenEffects={isCar ? undefined : openEffects}
                             onRevealControls={revealPlayerChromeFromTouch}
@@ -650,7 +660,6 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
                         queue={player.queue}
                         currentIndex={player.currentIndex}
                         onClose={isCar ? goBack : undefined}
-                        showCloseButton={!isCar}
                         onPlay={index => {
                             player.playQueueItem(index);
                             setRoute({ page: 'player', overlay: 'controls' });
@@ -673,14 +682,12 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
                         collection={collection}
                         onPlayTracks={playTracks}
                         onClose={isCar ? goBack : undefined}
-                        showCloseButton={!isCar}
                     />
                 )}
                 {route.overlay === 'search' && (
                     <TvSearchOverlay
                         onPlayTracks={playTracks}
                         onClose={isCar ? goBack : undefined}
-                        showCloseButton={!isCar}
                     />
                 )}
                 {route.overlay === 'login' && (
@@ -689,7 +696,6 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
                         startError={loginError}
                         onSwitchConfirmed={closeAccount}
                         onClose={isCar ? goBack : undefined}
-                        showCloseButton={!isCar}
                     />
                 )}
                 {route.overlay === 'exit' && !isCar && (

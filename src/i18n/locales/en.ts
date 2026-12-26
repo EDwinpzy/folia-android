@@ -212,6 +212,7 @@ export default {
       "trackCount_other": "{{count}} tracks"
     },
     "car": {
+      "brand": "Folia Music",
       "title": "Car mode",
       "subtitle": "Steering wheel, touch and large screens",
       "nowPlaying": "Now playing",

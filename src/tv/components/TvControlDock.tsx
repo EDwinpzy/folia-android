@@ -1,7 +1,9 @@
 // src/tv/components/TvControlDock.tsx
 
+import { CarSeekBar } from '../../car/CarSeekBar';
 import { motion, useMotionValueEvent, useTransform } from 'framer-motion';
 import {
+    ChevronDown,
     Heart,
     ListMusic,
     Pause,
@@ -18,24 +20,7 @@ import { formatTvTime } from '../model/tvLyricFill';
 import type { TvPlayerModel } from '../model/tvTypes';
 import { resolveTvSongCoverUrl, TV_COVER_SIZE } from '../services/tvPlaybackSource';
 
-export const TvControlDock = ({
-    player,
-    like,
-    constrained,
-    onOpenQueue,
-    onOpenEffects,
-    onPrevious = player.previous,
-}: {
-    player: TvPlayerModel;
-    like: TvSongLikeModel;
-    constrained: boolean;
-    onOpenQueue: () => void;
-    onOpenEffects?: () => void;
-    onPrevious?: () => void;
-}) => {
-    const { t } = useTranslation();
-    const song = player.currentSong;
-    const coverUrl = resolveTvSongCoverUrl(song, TV_COVER_SIZE.row);
+const TvProgress = ({ player, constrained }: { player: TvPlayerModel; constrained: boolean }) => {
     const positionLabelRef = useRef<HTMLSpanElement>(null);
     const remainingLabelRef = useRef<HTMLSpanElement>(null);
     const lastClockBucketRef = useRef(Number.NaN);
@@ -63,17 +48,62 @@ export const TvControlDock = ({
     }, [player.currentTime, writeClock]);
 
     return (
-        <section id="tv-layer-controls" data-tv-layer="controls" className="tv-control-dock">
-            <div className="tv-control-progress">
-                <span ref={positionLabelRef}>{formatTvTime(player.currentTime.get())}</span>
-                <div className="tv-control-track">
-                    <motion.i style={{ scaleX: progress }} />
-                </div>
-                <span ref={remainingLabelRef}>
-                    -{formatTvTime(Math.max(0, player.duration - player.currentTime.get()))}
-                </span>
+        <div className="tv-control-progress">
+            <span ref={positionLabelRef}>{formatTvTime(player.currentTime.get())}</span>
+            <div className="tv-control-track">
+                <motion.i style={{ scaleX: progress }} />
             </div>
+            <span ref={remainingLabelRef}>
+                -{formatTvTime(Math.max(0, player.duration - player.currentTime.get()))}
+            </span>
+        </div>
+    );
+};
+
+export const TvControlDock = ({
+    player,
+    like,
+    constrained,
+    onOpenQueue,
+    onOpenEffects,
+    onSeekingChange,
+    onHome,
+    onPrevious = player.previous,
+}: {
+    player: TvPlayerModel;
+    like: TvSongLikeModel;
+    constrained: boolean;
+    onOpenQueue: () => void;
+    onOpenEffects?: () => void;
+    onSeekingChange?: (seeking: boolean) => void;
+    onHome?: () => void;
+    onPrevious?: () => void;
+}) => {
+    const { t } = useTranslation();
+    const song = player.currentSong;
+    const coverUrl = resolveTvSongCoverUrl(song, TV_COVER_SIZE.row);
+    return (
+        <section id="tv-layer-controls" data-tv-layer="controls" className="tv-control-dock">
+            {onHome ? (
+                <CarSeekBar player={player} onSeekingChange={onSeekingChange} />
+            ) : (
+                <TvProgress player={player} constrained={constrained} />
+            )}
             <div className="tv-control-main">
+                {onHome && (
+                    <button
+                        type="button"
+                        className="car-home-button"
+                        data-tv-focusable="true"
+                        data-tv-focus-key="controls-home"
+                        data-tv-focus-group="controls-actions"
+                        data-tv-focus-axis="horizontal"
+                        aria-label={t('ui.backToHome')}
+                        onClick={onHome}
+                    >
+                        <ChevronDown size={30} />
+                    </button>
+                )}
                 <div className="tv-control-song">
                     {coverUrl && <img src={coverUrl} alt="" loading="eager" decoding="async" />}
                     <span>
