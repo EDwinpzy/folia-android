@@ -663,3 +663,147 @@ html.legacy-flex-gap .is-car .tv-login-status > * + * {
     }
 
 }
+
+/* Leopard 5 landscape: size against the usable WebView, including when the OEM dock is visible. */
+@media (min-width: 1000px) and (min-height: 620px) and (min-aspect-ratio: 3/2) {
+    .tv-app.is-car {
+        --tv-safe-y: 1.8vh;
+        --tv-safe-x: 2vw;
+        --car-gap: 1.35vw;
+        --car-art: 8.8vh;
+        --car-icon: 4vh;
+        --car-key: 9vh;
+        --tv-control-dock-h: 20vh;
+    }
+
+    .tv-app.is-car .tv-home-page {
+        grid-template-columns: 16vw minmax(0, 1fr);
+    }
+
+    .tv-app.is-car .tv-header > .tv-search-entry,
+    .tv-app.is-car .tv-header > .tv-account-orb {
+        height: 8vh;
+    }
+
+    .tv-app.is-car .tv-search-entry span,
+    .tv-app.is-car .tv-search-field input,
+    .tv-app.is-car .tv-search-submit {
+        font-size: 2.6vh;
+    }
+
+    .tv-app.is-car .tv-header > .tv-account-orb {
+        width: 8vh;
+    }
+
+    .car-brand { font-size: 3.6vh; }
+    .car-brand, .car-rail button, .car-actions button { gap: 1vw; }
+    .car-rail { gap: 1.2vh; }
+    .car-rail button {
+        min-height: 11vh;
+        font-size: 3vh;
+        border-radius: 2vh;
+    }
+
+    .car-scenery:not(.is-empty) {
+        grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+        grid-template-rows: auto auto;
+        min-height: 14vh;
+        padding: 1.4vh 2vw;
+        gap: .45vh 3vw;
+    }
+
+    .car-scenery:not(.is-empty) > span { max-width: 100%; }
+    .car-scenery:not(.is-empty) .car-actions {
+        grid-area: 1 / 2 / 3 / 3;
+        align-self: center;
+        margin: 0;
+    }
+
+    .car-scenery h1 { font-size: 4.2vh; }
+    .car-scenery > span, .car-row > span { font-size: 2.55vh; }
+    .car-actions button, .car-load-more {
+        min-height: 8vh;
+        font-size: 2.7vh;
+    }
+
+    .car-tracks { margin-top: 1vh; }
+    .tv-app.is-car .car-row .tv-media-card {
+        padding-block: 1.25vh;
+        padding-right: 12vh;
+    }
+
+    .car-row .tv-media-copy strong,
+    .tv-car-now-playing strong { font-size: 3.15vh; }
+    .car-row .tv-media-copy small,
+    .tv-car-now-playing small { font-size: 2.5vh; }
+    .tv-car-console { padding-block: 1.5vh; }
+    .tv-car-art, .car-row .tv-media-cover { border-radius: 1.45vh; }
+
+    .tv-app.is-car .tv-control-buttons button,
+    .tv-car-transport button, .tv-car-queue, .car-home-button {
+        width: var(--car-key);
+        min-width: var(--car-key);
+        height: var(--car-key);
+    }
+
+    .tv-app.is-car .tv-control-buttons button.is-primary,
+    .tv-car-transport .is-primary {
+        --car-key: 11vh;
+        --car-icon: 5vh;
+    }
+
+    .tv-app.is-car .tv-header svg,
+    .tv-app.is-car .tv-control-buttons button svg,
+    .car-rail svg, .car-actions svg, .car-home-button svg,
+    .tv-car-queue svg, .tv-car-transport svg {
+        width: var(--car-icon);
+        height: var(--car-icon);
+    }
+
+    .car-seek {
+        font-size: 2.35vh;
+        gap: 1vw;
+    }
+
+    .car-seek input { height: 7vh; }
+    .car-seek input::-webkit-slider-runnable-track { height: .85vh; }
+    .car-seek input::-webkit-slider-thumb {
+        width: 3vh;
+        height: 3vh;
+        margin-top: -1.075vh;
+    }
+
+    .tv-app.is-car .tv-control-dock { padding-bottom: 1vh; }
+    .tv-app.is-car .tv-control-song strong { font-size: 2.65vh; }
+    .tv-app.is-car .tv-control-song small { font-size: 2.2vh; }
+    .tv-app.is-car .tv-queue-panel { width: 42vw; }
+    .tv-app.is-car .tv-overlay-header { min-height: 10vh; }
+    .tv-app.is-car .tv-overlay-header h2 { font-size: 3.2vh; }
+    .tv-app.is-car .tv-overlay-header > button {
+        width: 8vh;
+        height: 8vh;
+        flex-basis: 8vh;
+    }
+
+    .tv-app.is-car .tv-track-index {
+        font-size: 2.3vh;
+        flex-basis: 3.5vh;
+    }
+
+    .tv-app.is-car .tv-track-index svg,
+    .tv-app.is-car .tv-overlay-header button svg {
+        width: 3.5vh;
+        height: 3.5vh;
+    }
+
+    .tv-app.is-car .tv-track-row { min-height: 11.3vh; }
+    .tv-app.is-car .tv-track-row img,
+    .tv-app.is-car .tv-track-cover-fallback {
+        width: 8vh;
+        height: 8vh;
+        flex-basis: 8vh;
+    }
+
+    .tv-app.is-car .tv-track-copy strong { font-size: 2.9vh; }
+    .tv-app.is-car .tv-track-copy small { font-size: 2.4vh; }
+}
