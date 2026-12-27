@@ -19,6 +19,7 @@ import com.getcapacitor.CapConfig;
  * registration, but starts Capacitor at the lightweight /tv.html root and keeps the window landscape.
  */
 public class TvActivity extends MainActivity {
+    private final TvVoiceControlReceiver voiceControls = new TvVoiceControlReceiver(this);
     private static final String MENU_KEY_DOWN_SCRIPT =
         "window.dispatchEvent(new KeyboardEvent('keydown',{key:'Menu',code:'ContextMenu',bubbles:true,cancelable:true}))";
     private static final String MENU_KEY_UP_SCRIPT =
@@ -81,10 +82,17 @@ public class TvActivity extends MainActivity {
     @Override
     public void onResume() {
         super.onResume();
+        if ("/tv.html".equals(getStartPath())) voiceControls.register();
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         enterTvMode();
         focusWebView();
         postFocusWebView(250);
+    }
+
+    @Override
+    public void onPause() {
+        if ("/tv.html".equals(getStartPath())) unregisterReceiver(voiceControls);
+        super.onPause();
     }
 
     @Override

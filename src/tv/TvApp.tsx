@@ -33,6 +33,8 @@ import { useTvPerformanceProfile } from './hooks/useTvPerformanceProfile';
 import { useTvPlayer } from './hooks/useTvPlayer';
 import { useTvRemote } from './hooks/useTvRemote';
 import { useTvVoicePlay } from './hooks/useTvVoicePlay';
+import { useTvVoiceControls } from './hooks/useTvVoiceControls';
+import { useTvSongLike } from './hooks/useTvSongLike';
 import { getPlaybackSongKey } from '../utils/appPlaybackGuards';
 import { clickFocusedTvElement } from './input/focusDom';
 import { isTvDirection, type TvRemoteAction } from './input/tvKeys';
@@ -95,6 +97,7 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
     useCarInputModality(isCar);
     const account = useTvAccount({ onProviderSwitch: player.pause });
     const library = useTvLibrary(account);
+    const like = useTvSongLike(player.currentSong, library.applyLikedSongChange);
     const online = useTvOnlineHome(account, !isCar);
     const { cancelRadioPlayback } = online;
     const currentSongKey = player.currentSong ? getPlaybackSongKey(player.currentSong) : null;
@@ -576,6 +579,33 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
         onPlayEntry: playVoiceEntry,
     });
 
+    useTvVoiceControls({
+        enabled: !isCar && !chunkFailure && route.overlay !== 'login' && route.overlay !== 'exit',
+        player,
+        like,
+        openQueue: () => {
+            if (player.queue.length === 0 || playerChunkPrefetchFailedRef.current) return false;
+            setRoute({ page: 'player', overlay: 'queue' });
+            return true;
+        },
+        closeQueue: () => {
+            if (route.overlay !== 'queue') return false;
+            setRoute(resolveTvBackRoute(route) ?? route);
+            return true;
+        },
+        openSearch: () => {
+            cancelRadioPlayback();
+            setRoute({ page: 'home', overlay: 'search' });
+        },
+        openEffects: () => {
+            if (!player.currentSong || playerChunkPrefetchFailedRef.current
+                || effectsChunkPrefetchFailedRef.current) return false;
+            setRoute({ page: 'player', overlay: 'controls' });
+            openEffects();
+            return true;
+        },
+    });
+
     const openCollection = useCallback((nextCollection: ProviderCollection) => {
         cancelRadioPlayback();
         setCollection(nextCollection);
@@ -640,7 +670,7 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
                             onOpenQueue={() => setRoute(current => ({ ...current, overlay: 'queue' }))}
                             onOpenEffects={isCar ? undefined : openEffects}
                             onRevealControls={revealPlayerChromeFromTouch}
-                            onSongLikeChanged={library.applyLikedSongChange}
+                            like={like}
                             inert={route.overlay !== null && route.overlay !== 'controls'}
                         />
                     </Suspense>
