@@ -12,8 +12,7 @@ import { TvControlDock } from '../components/TvControlDock';
 import { TvLyricStage } from '../components/TvLyricStage';
 import { TvVisualizerStage } from '../components/TvVisualizerStage';
 import { useTvAudioAnalyser } from '../hooks/useTvAudioAnalyser';
-import { useTvSongLike } from '../hooks/useTvSongLike';
-import type { SongResult } from '../../types';
+import type { TvSongLikeModel } from '../hooks/useTvSongLike';
 import type { TvPlayerModel } from '../model/tvTypes';
 import { resolveTvVisualTheme } from '../model/tvVisualTheme';
 import { resolveTvTouchGesture } from '../model/tvTouchGesture';
@@ -27,7 +26,7 @@ export const TvPlayer = ({
     onOpenQueue,
     onOpenEffects,
     onRevealControls,
-    onSongLikeChanged,
+    like,
     inert,
 }: {
     player: TvPlayerModel;
@@ -37,7 +36,7 @@ export const TvPlayer = ({
     onOpenQueue: () => void;
     onOpenEffects?: () => void;
     onRevealControls: () => void;
-    onSongLikeChanged?: (song: SongResult, liked: boolean) => void;
+    like: TvSongLikeModel;
     inert: boolean;
 }) => {
     const { t } = useTranslation();
@@ -48,7 +47,6 @@ export const TvPlayer = ({
         startedOnControl: boolean;
     } | null>(null);
     const song = player.currentSong;
-    const like = useTvSongLike(song, onSongLikeChanged);
     const coverUrl = resolveTvSongCoverUrl(song, TV_COVER_SIZE.backdrop);
     const artist = song ? getSongArtistLabel(song) : '';
     const album = song ? getSongAlbumLabel(song) : '';

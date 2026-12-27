@@ -62,9 +62,9 @@ export type TvPlaybackQueueModel = {
     togglePlayback: () => void;
     resumeCurrent: () => void;
     pause: () => void;
-    next: () => void;
+    next: () => boolean;
     previous: () => void;
-    skipPrevious: () => void;
+    skipPrevious: () => boolean;
     seekBy: (deltaSeconds: number) => void;
     seekTo: (seconds: number) => void;
     setVisualizerMode: (mode: VisualizerMode) => void;
@@ -131,6 +131,7 @@ export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueue
         fmWaitingIndexRef.current = null;
     }, []);
 
+    const playWhenReadyRef = useRef(true);
     const startPlayback = useCallback((
         songs: SongResult[],
         startIndex: number,
@@ -141,6 +142,7 @@ export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueue
         if (!song) return;
 
         fmWaitingIndexRef.current = null;
+        playWhenReadyRef.current = true;
         const requestId = ++requestIdRef.current;
         const isCurrent = () => requestIdRef.current === requestId;
         commitQueue(songs, boundedIndex);
@@ -162,7 +164,7 @@ export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueue
                 tvSongRef.current = resolved.song;
                 setTvSong(resolved.song);
                 retireBlobUrl(resolved.audioSrc);
-                loadSource(resolved.audioSrc, true);
+                loadSource(resolved.audioSrc, playWhenReadyRef.current);
 
                 await loadTvSongLyrics({
                     song: resolved.song,
@@ -263,6 +265,7 @@ export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueue
 
     const pause = useCallback(() => {
         fmWaitingIndexRef.current = null;
+        playWhenReadyRef.current = false;
         pauseTransport();
     }, [pauseTransport]);
 
@@ -297,6 +300,7 @@ export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueue
         );
         if (step.type === 'play') startPlayback(songs, step.index);
         else if (step.type === 'fetch-personal-fm') void extendPersonalFm(true);
+        return step.type !== 'none';
     }, [extendPersonalFm, startPlayback]);
 
     const previous = useCallback(() => {
@@ -323,6 +327,7 @@ export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueue
             personalFmRef.current !== null,
         );
         if (step.type === 'play') startPlayback(songs, step.index);
+        return step.type === 'play';
     }, [startPlayback]);
 
     const seekBy = useCallback((deltaSeconds: number) => {

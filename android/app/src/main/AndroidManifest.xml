@@ -20,6 +20,9 @@
         android:smallScreens="true"
         android:xlargeScreens="true" />
 
+    <queries>
+        <package android:name="com.dongpiandi.voicehelper" />
+    </queries>
     <application
         android:allowBackup="true"
         android:appCategory="audio"
