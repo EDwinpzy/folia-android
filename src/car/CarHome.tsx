@@ -72,7 +72,7 @@ export const CarHome = ({
     const needsLogin = section === 'liked' && !account.isAuthenticated;
     const loading = section === 'local' ? library.isLoadingLocal && tracks.length === 0
         : section === 'liked' && library.isLoadingLiked;
-    const scanning = busy === 'scan';
+    const scanning = section === 'local' && busy === 'scan';
     const emptyLabel = section === 'recent' ? t('scratchpad.historyEmpty')
         : section === 'local' ? t('localMusic.noLocalMusic')
         : needsLogin ? t('tv.home.loginForLiked')
@@ -81,29 +81,31 @@ export const CarHome = ({
         : needsAllFilesAccess && tracks.length === 0 ? t('tv.car.scanAllFilesHint')
             : tracks.length ? t('tv.common.trackCount', { count: tracks.length }) : emptyLabel;
     const title = sections.find(item => item.id === section) ?? sections[0];
+    const SectionIcon = title.icon;
     const headerStatus = section === 'playlists' || section === 'radio'
             ? (account.isAuthenticated ? account.providerLabel : t('tv.home.login'))
             : section === 'settings'
                 ? account.providerLabel
-                : loading ? t('tv.home.loading') : (section === 'local' ? scanStatus : tracks.length ? t('tv.common.trackCount', { count: tracks.length }) : '');
+                : scanning && tracks.length ? scanStatus
+                    : loading ? t('tv.home.loading') : (tracks.length ? t('tv.common.trackCount', { count: tracks.length }) : '');
     const accountLabel = account.isAuthenticated
         ? `${account.activeAccount?.user?.nickname || t('tv.home.signedIn')} · ${account.providerLabel}`
         : `${t('tv.home.login')} · ${account.providerLabel}`;
 
     return (
-        <div id="tv-layer-home" data-tv-layer="home" className="tv-page tv-home-page" inert={inert || undefined}>
-            <header className="tv-header car-topbar" data-tv-focus-group="home-header" data-tv-focus-axis="horizontal">
+        <div id="tv-layer-home" data-tv-layer="home" className="tv-page car-cockpit" inert={inert || undefined}>
+            <header className="car-topbar" data-tv-focus-group="home-header" data-tv-focus-axis="horizontal">
                 <div className="car-topbar-title">
                     <h1>{t(title.label)}</h1>
                     {headerStatus && (
-                        <span role="status" aria-busy={section === 'local' && scanning}>
+                        <span role="status" aria-busy={scanning}>
                             {headerStatus}
                         </span>
                     )}
                 </div>
                 <div className="car-topbar-actions">
                     {(section === 'recent' || section === 'liked' || section === 'local') && tracks.length > 0 && (
-                        <button type="button" data-tv-focusable="true" data-tv-focus-key="car-play-all"
+                        <button type="button" data-tv-focusable="true" aria-label={t('tv.collection.playAll')} data-tv-focus-key="car-play-all"
                             onClick={() => onPlayTracks(tracks, 0)}>
                             <Play size={18} fill="currentColor" />{t('tv.collection.playAll')}
                         </button>
@@ -112,13 +114,13 @@ export const CarHome = ({
                         <>
                             {tracks.length > 0 && (
                                 <button type="button" className="car-secondary-action" data-tv-focusable="true"
-                                    data-tv-focus-key="car-rescan-local" aria-busy={scanning} disabled={scanning}
+                                    aria-label={t('tv.car.rescan')} data-tv-focus-key="car-rescan-local" aria-busy={scanning} disabled={scanning}
                                     onClick={() => void scanDeviceMusic()}>
                                     <RefreshCw size={18} />{t('tv.car.rescan')}
                                 </button>
                             )}
                             <button type="button" className="car-secondary-action" data-tv-focusable="true"
-                                data-tv-focus-key="car-scan-all-files" aria-busy={scanning} disabled={scanning}
+                                aria-label={t('tv.car.scanAllFiles')} data-tv-focus-key="car-scan-all-files" aria-busy={scanning} disabled={scanning}
                                 onClick={() => void scanAllFilesMusic()}>
                                 <FolderOpen size={18} />{t('tv.car.scanAllFiles')}
                             </button>
@@ -127,9 +129,9 @@ export const CarHome = ({
                 </div>
                 <button
                     type="button"
-                    className="tv-search-entry car-topbar-search"
+                    className="car-topbar-search"
                     data-tv-focusable="true"
-                    data-tv-focus-key="home-search"
+                    aria-label={t('tv.search.open')} data-tv-focus-key="home-search"
                     onClick={onOpenSearch}
                 >
                     <Search size={20} />
@@ -137,7 +139,7 @@ export const CarHome = ({
                 </button>
                 <button
                     type="button"
-                    className="tv-account-orb"
+                    className="car-account"
                     data-tv-focusable="true"
                     data-tv-focus-key="home-account"
                     onClick={onOpenAccount}
@@ -184,18 +186,20 @@ export const CarHome = ({
                     />
                 ) : (
                     <>
-                        {tracks.length === 0 && !loading && section !== 'local' && (
-                            <div className="car-notice car-list-empty-notice">
-                                <span>{emptyLabel}</span>
-                                <button type="button" data-tv-focusable="true" data-tv-focus-key="car-empty-action"
-                                    onClick={needsLogin ? onOpenAccount : onOpenSearch}>
-                                    {needsLogin ? <UserRound size={20} /> : <Search size={20} />}
-                                    {needsLogin ? t('tv.home.login') : t('tv.search.action')}
-                                </button>
+                        {tracks.length === 0 && (
+                            <div className="car-empty-state" role="status">
+                                <div className="car-empty-icon"><SectionIcon size={36} /></div>
+                                <p>{loading ? t('tv.home.loading') : section === 'local' ? scanStatus : emptyLabel}</p>
+                                {!loading && !scanning && (
+                                    <button type="button" className="car-primary-pill" data-tv-focusable="true"
+                                        data-tv-focus-key="car-empty-action"
+                                        onClick={section === 'local' ? () => void scanDeviceMusic()
+                                            : needsLogin ? onOpenAccount : onOpenSearch}>
+                                        {section === 'local' ? <RefreshCw /> : needsLogin ? <UserRound /> : <Search />}
+                                        {section === 'local' ? t('tv.car.rescan') : needsLogin ? t('tv.home.login') : t('tv.search.action')}
+                                    </button>
+                                )}
                             </div>
-                        )}
-                        {tracks.length === 0 && section === 'local' && needsAllFilesAccess && (
-                            <div className="car-notice car-list-empty-notice"><span>{scanStatus}</span></div>
                         )}
                         <div className="car-tracks" data-tv-focus-group={`home-${section}`} data-tv-focus-axis="vertical">
                             {tracks.slice(0, limit).map((song, index) => {

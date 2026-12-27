@@ -11,6 +11,7 @@ import { hydrateTvProviderAccount } from '../tv/services/tvProviderData';
 import '../tv/tv.css';
 import './car.css';
 import './carApple.css';
+import './cockpit.css';
 
 // @ts-ignore The online provider adapters expect Node's Buffer during request signing.
 globalThis.Buffer = Buffer;

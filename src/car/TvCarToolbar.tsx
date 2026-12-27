@@ -48,8 +48,6 @@ export const TvCarToolbar = ({
             onPointerDownCapture={onTransportAction}
             className="tv-car-console"
             aria-label={t('tv.car.title')}
-            data-tv-focus-group="car-transport"
-            data-tv-focus-axis="horizontal"
         >
             <button
                 type="button"
@@ -61,10 +59,12 @@ export const TvCarToolbar = ({
                 <span className="tv-car-art" aria-hidden="true">
                     {coverUrl ? <img src={coverUrl} alt="" decoding="async" /> : <Music2 size={48} />}
                 </span>
-                <strong>{song?.name || t('tv.car.noSong')}</strong>
-                <small aria-live="polite">{detail}</small>
+                <span className="car-song-copy">
+                    <strong>{song?.name || t('tv.car.noSong')}</strong>
+                    <small aria-live="polite">{detail}</small>
+                </span>
             </button>
-            <div className="tv-car-transport">
+            <div className="tv-car-transport" data-tv-focus-group="car-transport" data-tv-focus-axis="horizontal">
                 <button
                     type="button"
                     data-tv-focusable="true"
@@ -106,7 +106,7 @@ export const TvCarToolbar = ({
                 onClick={onOpenQueue}
                 aria-label={t('tv.player.queue')}
             >
-                <ListMusic size={26} />
+                <ListMusic size={26} /><span>{t('tv.player.queue')}</span>
             </button>
             <CarSeekBar player={player} />
         </section>
