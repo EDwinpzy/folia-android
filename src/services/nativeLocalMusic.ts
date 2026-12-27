@@ -1,5 +1,5 @@
 import type { LocalSong } from '../types';
-import { saveLocalSongs } from './db';
+import { getLocalSongs, saveLocalSongs } from './db';
 import { buildImportedMetadataSnapshot } from '../utils/localSongMetadata';
 import { parseEmbeddedMetadataAsync } from '../utils/localMetadataWorkerClient';
 import { noteLibraryStep } from '../nativeBridge/api/libraryTrace.js';
@@ -23,6 +23,7 @@ import { noteLibraryStep } from '../nativeBridge/api/libraryTrace.js';
 
 type NativeAudioTrack = {
     id: string;
+    path?: string;
     fileName: string;
     title?: string;
     artist?: string;
@@ -51,7 +52,7 @@ type NativeScanResponse = {
 };
 
 type NativePlugin = {
-    scanLocalAudio?: () => Promise<NativeScanResponse>;
+    scanLocalAudio?: (options?: { includeFileSystem?: boolean }) => Promise<NativeScanResponse>;
     pickAudioFiles?: () => Promise<NativePickResponse>;
     pickAudioFolder?: () => Promise<NativePickResponse>;
     deleteImportedAudio?: (options: { refs: string[] }) => Promise<{
@@ -173,7 +174,15 @@ export const requestAndroidAllFilesAccess = async (): Promise<boolean> => {
     const plugin = getPlugin();
     if (!plugin?.requestAllFilesAccess) return false;
     try {
-        const response = await plugin.requestAllFilesAccess();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const response = await Promise.race([
+            plugin.requestAllFilesAccess(),
+            new Promise<{ granted?: boolean }>(resolve => {
+                timer = setTimeout(() => resolve({ granted: false }), 120_000);
+            }),
+        ]).finally(() => {
+            if (timer !== undefined) clearTimeout(timer);
+        });
         return response?.granted === true;
     } catch {
         return false;
@@ -191,7 +200,21 @@ export const requestAndroidAllFilesAccess = async (): Promise<boolean> => {
  * 情况下置 needsAllFilesAccess —— 这里带用户去开一次，然后重扫（这次原生
  * 会按目录走文件系统兜底）；用户拒绝就按空结果收场，不再反复打扰。
  */
-export const scanAndroidDeviceMusic = async (): Promise<LocalSong[]> => {
+export type DeviceMusicScanResult = LocalSong[] & { needsAllFilesAccess?: boolean };
+
+export const scanAndroidDeviceMusic = async (
+    options: { allowAllFilesPrompt?: boolean; includeFileSystem?: boolean } = {},
+): Promise<DeviceMusicScanResult> => {
+    const allowAllFilesPrompt = options.allowAllFilesPrompt ?? true;
+    let includeFileSystem = options.includeFileSystem ?? false;
+    if (includeFileSystem) {
+        includeFileSystem = await requestAndroidAllFilesAccess();
+        if (!includeFileSystem) {
+            const denied = [] as DeviceMusicScanResult;
+            denied.needsAllFilesAccess = true;
+            return denied;
+        }
+    }
     const plugin = getPlugin();
     if (!plugin?.scanLocalAudio) {
         noteLibraryStep('local', 'scan:no-plugin');
@@ -199,51 +222,103 @@ export const scanAndroidDeviceMusic = async (): Promise<LocalSong[]> => {
     }
 
     noteLibraryStep('local', 'scan:start');
+        let needsAllFilesAccess = false;
     try {
-        let response = await plugin.scanLocalAudio();
+            let response = await plugin.scanLocalAudio({ includeFileSystem });
         if (response.needsAllFilesAccess) {
             noteLibraryStep('local', 'scan:needs-all-files');
-            if (await requestAndroidAllFilesAccess()) {
-                noteLibraryStep('local', 'scan:all-files-granted');
-                response = await plugin.scanLocalAudio();
-            } else {
-                noteLibraryStep('local', 'scan:all-files-denied');
+                needsAllFilesAccess = true;
+                if (allowAllFilesPrompt) {
+                    if (await requestAndroidAllFilesAccess()) {
+                        noteLibraryStep('local', 'scan:all-files-granted');
+                        needsAllFilesAccess = false;
+                        response = await plugin.scanLocalAudio({ includeFileSystem });
+                    } else {
+                        noteLibraryStep('local', 'scan:all-files-denied');
+                    }
             }
         }
         const now = Date.now();
+        const existing = await getLocalSongs();
+        const existingByRef = new Map(
+            existing.filter(song => song.nativeAudioRef).map(song => [song.nativeAudioRef, song]),
+        );
+        const existingByFile = new Map(
+            existing.map(song => [`${song.fileName}:${song.fileSize}`, song] as const),
+        );
+        const scannedRefs = new Set((response.tracks || []).map(track => track.id));
+        const usedIds = new Set<string>();
         const songs = (response.tracks || []).map((track): LocalSong => {
             const fileName = track.fileName || `track-${track.id}`;
             const title = track.title || titleFromFileName(fileName);
+            const fileSize = Number(track.fileSize) || 0;
+            let previous = existingByRef.get(track.id);
+            if (!previous) {
+                const candidate = existingByFile.get(`${fileName}:${fileSize}`);
+                // Only treat it as a moved file when the old path is no longer on the device.
+                if (candidate?.nativeAudioRef && !scannedRefs.has(candidate.nativeAudioRef)) {
+                    previous = candidate;
+                }
+            }
+            let id = previous && !usedIds.has(previous.id) ? previous.id : `android-media-${track.id}`;
+            if (usedIds.has(id)) id = `${id}-${usedIds.size}`;
+            usedIds.add(id);
+            const nativeAudioRef = track.id;
+            const addedAt = previous?.addedAt || now;
+            const scannedDuration = Number(track.duration) || 0;
+            const duration = scannedDuration || previous?.duration || 0;
+            const fallbackTitle = titleFromFileName(fileName);
+            const embeddedTitle = track.title && track.title !== fallbackTitle ? track.title : undefined;
+            const metadataRefreshed = Boolean(
+                !previous || (scannedDuration > 0 && previous.duration === 0)
+                    || (track.artist && track.artist !== previous.importedMetadata.artistNames.join('/'))
+                    || (embeddedTitle && embeddedTitle !== previous.title),
+            );
+            const filePath = track.path || (track.id.startsWith('file-')
+                ? decodeURIComponent(track.id.slice(5))
+                : `Android/MediaStore/${track.id}`);
             return {
-                id: `android-media-${track.id}`,
+                ...previous,
+                id,
                 fileName,
-                filePath: `Android/MediaStore/${track.id}`,
+                filePath,
                 // 只记 ref：端口每次启动都变，存 URL 重启后就播不了。
-                nativeAudioRef: track.id,
-                duration: Number(track.duration) || 0,
-                fileSize: Number(track.fileSize) || 0,
-                fileLastModified: now,
+                nativeAudioRef,
+                duration,
+                fileSize,
+                fileLastModified: previous?.fileLastModified || now,
                 mimeType: track.mimeType || 'audio/*',
-                addedAt: now,
-                title,
+                addedAt,
+                title: metadataRefreshed ? (embeddedTitle || title) : (previous?.title || title),
                 titleOrigin: 'import',
-                importedMetadata: buildImportedMetadataSnapshot({
-                    fileName,
-                    fallbackTitle: title,
-                    fallbackArtist: track.artist || '',
-                    fallbackAlbum: track.album || '',
-                }),
+                importedMetadata: metadataRefreshed
+                    ? buildImportedMetadataSnapshot({
+                        fileName,
+                        embeddedTitle,
+                        fallbackTitle,
+                        fallbackArtist: track.artist || '',
+                        fallbackAlbum: track.album || '',
+                    })
+                    : previous!.importedMetadata,
                 folderName: ANDROID_MEDIA_FOLDER_NAME,
-                hasManualLyricSelection: false,
-                noAutoMatch: false,
+                hasManualLyricSelection: previous?.hasManualLyricSelection ?? false,
+                noAutoMatch: previous?.noAutoMatch ?? false,
             };
         });
 
-        if (songs.length > 0) {
-            await saveLocalSongs(songs);
-        }
-        noteLibraryStep('local', 'scan:done', { songs: songs.length });
-        return songs;
+        // Skip re-importing records whose metadata already matches, so a background rescan
+        // does not rewrite the local catalog and entity assignments on every visit.
+        const existingById = new Map(existing.map(song => [song.id, song]));
+        const freshSongs = songs.filter(song => {
+            const before = existingById.get(song.id);
+            return !before || before.nativeAudioRef !== song.nativeAudioRef || before.duration !== song.duration
+                || before.importedMetadata.artistNames.join() !== song.importedMetadata.artistNames.join();
+        });
+        if (freshSongs.length > 0 && !needsAllFilesAccess) await saveLocalSongs(freshSongs);
+        noteLibraryStep('local', 'scan:done', { songs: songs.length, needsAllFilesAccess });
+        const result = (needsAllFilesAccess ? [] : songs) as DeviceMusicScanResult;
+        result.needsAllFilesAccess = needsAllFilesAccess;
+        return result;
     } catch (error) {
         noteLibraryStep('local', 'scan:error', {
             message: error instanceof Error ? error.message : String(error),

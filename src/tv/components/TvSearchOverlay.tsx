@@ -10,6 +10,7 @@ import { useTvSearch } from '../hooks/useTvSearch';
 import { isTvSpaceKey, resolveTvRemoteAction } from '../input/tvKeys';
 import { resolveTvSongCoverUrl, TV_COVER_SIZE } from '../services/tvPlaybackSource';
 import { TvOverlayCloseButton } from './TvOverlayCloseButton';
+import { useCarSheetPresentation } from '../../car/carMotion';
 import { dismissTvOverlayOnBackdrop } from './tvOverlayDismiss';
 
 // src/tv/components/TvSearchOverlay.tsx
@@ -19,12 +20,16 @@ export const TvSearchOverlay = ({
     onPlayTracks,
     onClose,
     showCloseButton = true,
+    car = false,
 }: {
     onPlayTracks: (tracks: SongResult[], startIndex: number) => void;
     onClose?: () => void;
     showCloseButton?: boolean;
+    car?: boolean;
 }) => {
     const { t } = useTranslation();
+    const panelRef = useRef<HTMLDivElement>(null);
+    const sheetHandlers = useCarSheetPresentation(car, panelRef, onClose);
     const search = useTvSearch();
     const inputRef = useRef<HTMLInputElement>(null);
     const firstResultRef = useRef<HTMLButtonElement>(null);
@@ -55,12 +60,15 @@ export const TvSearchOverlay = ({
             onClick={dismissTvOverlayOnBackdrop(onClose)}
         >
             <div
-                className="tv-overlay-panel tv-search-panel"
+                ref={panelRef}
+                className={`tv-overlay-panel tv-search-panel${car ? ' is-car-sheet' : ''}`}
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="tv-search-title"
+                {...sheetHandlers}
             >
-                <header className="tv-overlay-header">
+                {car && <div className="car-sheet-grabber" aria-hidden="true"><span /></div>}
+                <header className="tv-overlay-header" style={car ? { touchAction: 'none' } : undefined}>
                     <div>
                         <span className="tv-overlay-icon"><Search size={22} /></span>
                         <span>

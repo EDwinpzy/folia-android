@@ -9,6 +9,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.os.Build;
+import android.media.MediaMetadataRetriever;
+import android.os.Environment;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.DocumentsContract;
@@ -20,6 +22,7 @@ import android.webkit.WebView;
 import android.view.WindowManager;
 import android.net.Uri;
 import android.util.Base64;
+import android.util.Log;
 
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
@@ -45,13 +48,23 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Method;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import okhttp3.Headers;
 import okhttp3.MediaType;
@@ -100,8 +113,23 @@ public class FoliaNativePlugin extends Plugin {
         .readTimeout(45, TimeUnit.SECONDS)
         .writeTimeout(45, TimeUnit.SECONDS)
         .build();
-    private LocalAudioServer localAudioServer;
+    private final ExecutorService httpExecutor = Executors.newFixedThreadPool(6);
+    private volatile LocalAudioServer localAudioServer;
     private boolean isAudioPickerOpen = false;
+    private volatile boolean isAllFilesPermissionOpen = false;
+    private volatile boolean scanPermissionInFlight = false;
+    private volatile boolean pendingScanIncludeFileSystem = false;
+
+    private LocalAudioServer getLocalAudioServer() {
+        LocalAudioServer server = localAudioServer;
+        if (server == null) {
+            synchronized (this) {
+                if (localAudioServer == null) localAudioServer = new LocalAudioServer(getContext());
+                server = localAudioServer;
+            }
+        }
+        return server;
+    }
 
     @Override
     public void load() {
@@ -110,6 +138,7 @@ public class FoliaNativePlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        httpExecutor.shutdownNow();
         if (instance == this) instance = null;
         super.handleOnDestroy();
     }
@@ -436,116 +465,142 @@ public class FoliaNativePlugin extends Plugin {
             call.reject("Missing request url");
             return;
         }
-
-        try {
-            Request.Builder builder = new Request.Builder().url(url);
-            JSObject headers = call.getObject("headers");
-            if (headers != null) {
-                Iterator<String> headerNames = headers.keys();
-                while (headerNames.hasNext()) {
-                    String headerName = headerNames.next();
-                    Object headerValue = headers.opt(headerName);
-                    if (headerValue != null) {
-                        String value = String.valueOf(headerValue);
-                        // OkHttp rejects non-ASCII header values (the WebView cookie store can
-                        // hold a cookie with a CJK value). Cookie values must be ASCII; encode
-                        // the invalid bytes rather than failing the whole request.
-                        if ("cookie".equalsIgnoreCase(headerName)) {
-                            value = sanitizeCookieHeader(value);
-                            if (value.isEmpty()) continue;
+        httpExecutor.execute(() -> {
+            try {
+                // Read cookies right before sending on the main thread so queued tasks never send a stale snapshot.
+                final long issuedAtMs = System.currentTimeMillis();
+                String cookieHeaderForRequest = null;
+                JSObject headersCheck = call.getObject("headers");
+                boolean sendCookies = Boolean.TRUE.equals(call.getBoolean("sendCookies", true));
+                if (sendCookies && !hasHeader(headersCheck, "cookie")) {
+                    cookieHeaderForRequest = readCookiesOnMainThread(url);
+                }
+                final String sessionTokenAtRequest = cookieHeaderForRequest != null ? cookieValue(cookieHeaderForRequest, "token") : "";
+                Request.Builder builder = new Request.Builder().url(url);
+                JSObject headers = call.getObject("headers");
+                if (headers != null) {
+                    Iterator<String> headerNames = headers.keys();
+                    while (headerNames.hasNext()) {
+                        String headerName = headerNames.next();
+                        Object headerValue = headers.opt(headerName);
+                        if (headerValue != null) {
+                            String value = String.valueOf(headerValue);
+                            if ("cookie".equalsIgnoreCase(headerName)) {
+                                value = sanitizeCookieHeader(value);
+                                if (value.isEmpty()) continue;
+                            }
+                            builder.header(headerName, value);
                         }
-                        builder.header(headerName, value);
                     }
                 }
-            }
-            // OkHttp has no cookie jar here, so carry the WebView cookie store
-            // ourselves unless the caller injected an explicit Cookie header.
-            //
-            // sendCookies=false 是给桌面桥那套 credentials:'omit' 用的：汽水（抖音）的接口
-            // 按不带登录态的匿名请求取流，若这里偷偷补上 WebView 里残留的抖音 Cookie，
-            // 拿到的就可能是另一份（甚至 401 的）响应。显式的 Cookie 头仍然照发：
-            // 调用方自己要的凭据不能被这个开关吞掉。
-            boolean sendCookies = Boolean.TRUE.equals(call.getBoolean("sendCookies", true));
-            if (sendCookies && !hasHeader(headers, "cookie")) {
-                String storedCookies = CookieManager.getInstance().getCookie(url);
-                if (storedCookies != null && !storedCookies.isEmpty()) {
-                    String sanitized = sanitizeCookieHeader(storedCookies);
-                    if (!sanitized.isEmpty()) builder.header("Cookie", sanitized);
+                if (cookieHeaderForRequest != null && !cookieHeaderForRequest.isEmpty()) {
+                    builder.header("Cookie", cookieHeaderForRequest);
                 }
-            }
 
-            RequestBody body = null;
-            if (bodyBase64 != null && !bodyBase64.isEmpty()) {
-                body = RequestBody.create(MediaType.parse("application/octet-stream"), Base64.decode(bodyBase64, Base64.DEFAULT));
-            } else if (bodyText != null && !bodyText.isEmpty()) {
-                MediaType mediaType = MediaType.parse(headers == null ? null : headers.optString("content-type", null));
-                body = RequestBody.create(mediaType, bodyText);
-            }
-            String requestMethod = method == null ? "GET" : method;
-            if (body != null && "GET".equalsIgnoreCase(requestMethod)) {
-                // Bodian's playback endpoints use GET with a JSON body. OkHttp's public
-                // method() rejects that combination, so set the validated request body
-                // through its own setter after selecting GET.
-                builder.method("GET", null);
-                try {
-                    Method setBody = Request.Builder.class.getMethod("setBody$okhttp", RequestBody.class);
-                    setBody.invoke(builder, body);
-                } catch (ReflectiveOperationException error) {
-                    call.reject("GET request body is unsupported by this runtime", error);
-                    return;
+                RequestBody body = null;
+                if (bodyBase64 != null && !bodyBase64.isEmpty()) {
+                    body = RequestBody.create(MediaType.parse("application/octet-stream"), Base64.decode(bodyBase64, Base64.DEFAULT));
+                } else if (bodyText != null && !bodyText.isEmpty()) {
+                    MediaType mediaType = MediaType.parse(headers == null ? null : headers.optString("content-type", null));
+                    body = RequestBody.create(mediaType, bodyText);
                 }
-            } else {
-                // OkHttp 的 method() 对 POST / PUT / PATCH 要求非 null 的 body，而调用方经常只带
-                // 参数、正文是空的（酷狗的 everyday_recommend 就把参数全放在 query 里）。补一个
-                // 0 长度 body，否则会直接抛 "method POST must have a request body"。
-                RequestBody effectiveBody = body;
-                if (effectiveBody == null && requiresRequestBody(requestMethod)) {
-                    effectiveBody = RequestBody.create(null, new byte[0]);
-                }
-                builder.method(requestMethod, effectiveBody);
-            }
-
-            OkHttpClient requestClient = client;
-            if ("manual".equals(redirect)) {
-                requestClient = client.newBuilder()
-                    .followRedirects(false)
-                    .followSslRedirects(false)
-                    .build();
-            }
-            // AI 请求可能远超默认的 45s 读超时，调用方可以按需放宽。
-            Integer timeoutMs = call.getInt("timeoutMs");
-            if (timeoutMs != null && timeoutMs > 0) {
-                requestClient = requestClient.newBuilder()
-                    .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
-                    .writeTimeout(timeoutMs, TimeUnit.MILLISECONDS)
-                    .build();
-            }
-
-            String requestUrl = url;
-            try (Response response = requestClient.newCall(builder.build()).execute()) {
-                // Preserve repeated headers (Set-Cookie) by handing JS an array
-                // instead of an object, which would collapse duplicates.
-                JSArray responseHeaders = new JSArray();
-                for (String name : response.headers().names()) {
-                    for (String value : response.headers().values(name)) {
-                        JSObject headerEntry = new JSObject();
-                        headerEntry.put("name", name);
-                        headerEntry.put("value", value);
-                        responseHeaders.put(headerEntry);
+                String requestMethod = method == null ? "GET" : method;
+                if (body != null && "GET".equalsIgnoreCase(requestMethod)) {
+                    builder.method("GET", null);
+                    try {
+                        Method setBody = Request.Builder.class.getMethod("setBody$okhttp", RequestBody.class);
+                        setBody.invoke(builder, body);
+                    } catch (ReflectiveOperationException error) {
+                        runOnMainThread(() -> call.reject("GET request body is unsupported by this runtime", error));
+                        return;
                     }
+                } else {
+                    RequestBody effectiveBody = body;
+                    if (effectiveBody == null && requiresRequestBody(requestMethod)) {
+                        effectiveBody = RequestBody.create(null, new byte[0]);
+                    }
+                    builder.method(requestMethod, effectiveBody);
                 }
-                storeResponseCookies(requestUrl, response);
-                ResponseBody responseBody = response.body();
-                byte[] bytes = responseBody == null ? new byte[0] : responseBody.bytes();
-                JSObject result = new JSObject();
-                result.put("status", response.code());
-                result.put("headers", responseHeaders);
-                result.put("bodyBase64", Base64.encodeToString(bytes, Base64.NO_WRAP));
-                call.resolve(result);
+
+                OkHttpClient requestClient = client;
+                if ("manual".equals(redirect)) {
+                    requestClient = client.newBuilder()
+                        .followRedirects(false)
+                        .followSslRedirects(false)
+                        .build();
+                }
+                Integer timeoutMs = call.getInt("timeoutMs");
+                if (timeoutMs != null && timeoutMs > 0) {
+                    requestClient = requestClient.newBuilder()
+                        .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                        .writeTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                        .build();
+                }
+
+                try (Response response = requestClient.newCall(builder.build()).execute()) {
+                        List<String> setCookieValues = response.headers().values("Set-Cookie");
+                    JSArray responseHeaders = new JSArray();
+                    for (String name : response.headers().names()) {
+                        for (String value : response.headers().values(name)) {
+                            JSObject headerEntry = new JSObject();
+                            headerEntry.put("name", name);
+                            headerEntry.put("value", value);
+                            responseHeaders.put(headerEntry);
+                        }
+                    }
+                    ResponseBody responseBody = response.body();
+                    byte[] bytes = responseBody == null ? new byte[0] : responseBody.bytes();
+                    JSObject result = new JSObject();
+                    result.put("status", response.code());
+                    result.put("headers", responseHeaders);
+                    result.put("bodyBase64", Base64.encodeToString(bytes, Base64.NO_WRAP));
+                    final String requestCookieToken = sessionTokenAtRequest;
+                    runOnMainThread(() -> {
+                        if (!setCookieValues.isEmpty()) storeResponseCookies(url, setCookieValues, requestCookieToken);
+                        call.resolve(result);
+                    });
+                }
+            } catch (IOException | IllegalArgumentException error) {
+                runOnMainThread(() -> call.reject(error.getMessage(), error));
             }
-        } catch (IOException | IllegalArgumentException error) {
-            call.reject(error.getMessage(), error);
+        });
+    }
+
+    private void runOnMainThread(Runnable action) {
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(action);
+    }
+
+    private String readCookiesOnMainThread(String url) throws IOException {
+        final String[] holder = new String[]{null};
+        final CountDownLatch latch = new CountDownLatch(1);
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            try {
+                String value = CookieManager.getInstance().getCookie(url);
+                holder[0] = value != null ? sanitizeCookieHeader(value) : "";
+            } catch (RuntimeException ignored) {
+                holder[0] = null;
+            } finally {
+                latch.countDown();
+            }
+        });
+        try {
+            if (!latch.await(2, TimeUnit.SECONDS) || holder[0] == null) {
+                throw new IOException("Cookie read timed out; refusing to send an anonymous request");
+            }
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while reading cookies", error);
         }
+        return holder[0];
+    }
+
+    private static String cookieValue(String header, String name) {
+        if (header == null) return "";
+        for (String part : header.split(";")) {
+            String t = part.trim();
+            if (t.startsWith(name + "=")) return t.substring(name.length() + 1).trim();
+        }
+        return "";
     }
 
     /** JS 传过来的请求头有没有这一条；HTTP 头名不分大小写，JSON 键却是原样保留的。 */
@@ -559,17 +614,39 @@ public class FoliaNativePlugin extends Plugin {
     }
 
     private void storeResponseCookies(String requestUrl, Response response) {
-        List<String> setCookies = response.headers().values("Set-Cookie");
+        storeResponseCookies(requestUrl, response.headers().values("Set-Cookie"));
+    }
+
+    private void storeResponseCookies(String requestUrl, List<String> setCookies) {
+        storeResponseCookies(requestUrl, setCookies, null);
+    }
+
+    private void storeResponseCookies(String requestUrl, List<String> setCookies, String expectedToken) {
         if (setCookies.isEmpty()) return;
         CookieManager manager = CookieManager.getInstance();
+        String currentHeader = manager.getCookie(requestUrl);
+        String currentToken = currentHeader != null ? cookieValue(currentHeader, "token") : "";
+        boolean staleSession = expectedToken != null && !expectedToken.isEmpty()
+            && !currentToken.isEmpty() && !expectedToken.equals(currentToken);
         boolean changed = false;
         for (String rawCookie : setCookies) {
             String cookie = normalizeCookieForUrl(requestUrl, rawCookie);
             if (cookie == null || cookie.isEmpty()) continue;
+            if (staleSession && touchesAccountCookie(cookie)) continue;
             manager.setCookie(requestUrl, cookie);
             changed = true;
         }
         if (changed) manager.flush();
+    }
+
+    private static boolean touchesAccountCookie(String setCookie) {
+        String pair = setCookie.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+        int eq = pair.indexOf('=');
+        if (eq <= 0) return false;
+        String name = pair.substring(0, eq);
+        return name.equals("token") || name.equals("t") || name.equals("t1")
+            || name.equals("userid") || name.equals("kugoo")
+            || name.equals("kugooid") || name.equals("vip_token");
     }
 
     // CookieManager ignores a Set-Cookie that has no Path/Domain even though
@@ -589,12 +666,97 @@ public class FoliaNativePlugin extends Plugin {
 
     @PluginMethod
     public void scanLocalAudio(PluginCall call) {
+        boolean includeFileSystem = Boolean.TRUE.equals(call.getBoolean("includeFileSystem", false));
         String alias = audioPermissionAlias();
+        if (includeFileSystem && !hasAllFilesAccess() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            resolveLocalAudioScan(call, true);
+            return;
+        }
         if (getPermissionState(alias) != PermissionState.GRANTED) {
+            if (scanPermissionInFlight || isAudioPickerOpen) {
+                call.reject("Audio permission request already in progress");
+                return;
+            }
+            scanPermissionInFlight = true;
+            pendingScanIncludeFileSystem = includeFileSystem;
             requestPermissionForAlias(alias, call, "audioPermissionCallback");
             return;
         }
-        resolveLocalAudioScan(call);
+        resolveLocalAudioScan(call, includeFileSystem);
+    }
+
+    private boolean hasAllFilesAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return Environment.isExternalStorageManager();
+        }
+        return getPermissionState(audioPermissionAlias()) == PermissionState.GRANTED;
+    }
+
+    @PluginMethod
+    public void requestAllFilesAccess(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            if (hasAllFilesAccess()) {
+                JSObject granted = new JSObject();
+                granted.put("granted", true);
+                call.resolve(granted);
+            } else {
+                if (scanPermissionInFlight || isAudioPickerOpen || isAllFilesPermissionOpen) {
+                    call.reject("Permission request already in progress");
+                    return;
+                }
+                requestPermissionForAlias(audioPermissionAlias(), call, "audioPermissionCallbackForAllFiles");
+            }
+            return;
+        }
+        if (hasAllFilesAccess()) {
+            JSObject granted = new JSObject();
+            granted.put("granted", true);
+            call.resolve(granted);
+            return;
+        }
+        if (isAllFilesPermissionOpen || scanPermissionInFlight || isAudioPickerOpen) {
+            JSObject busy = new JSObject();
+            busy.put("granted", false);
+            call.resolve(busy);
+            return;
+        }
+        Activity activity = getActivity();
+        if (activity == null) {
+            JSObject denied = new JSObject();
+            denied.put("granted", false);
+            call.resolve(denied);
+            return;
+        }
+        try {
+            isAllFilesPermissionOpen = true;
+            Intent intent = new Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:" + getContext().getPackageName())
+            );
+            startActivityForResult(call, intent, "handleAllFilesAccessResult");
+        } catch (RuntimeException error) {
+            try {
+                startActivityForResult(
+                    call,
+                    new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                    "handleAllFilesAccessResult"
+                );
+            } catch (RuntimeException fallbackError) {
+                isAllFilesPermissionOpen = false;
+                JSObject denied = new JSObject();
+                denied.put("granted", false);
+                call.resolve(denied);
+            }
+        }
+    }
+
+    @ActivityCallback
+    private void handleAllFilesAccessResult(PluginCall call, ActivityResult activityResult) {
+        isAllFilesPermissionOpen = false;
+        if (call == null) return;
+        JSObject result = new JSObject();
+        result.put("granted", hasAllFilesAccess());
+        call.resolve(result);
     }
 
     /**
@@ -1234,67 +1396,178 @@ public class FoliaNativePlugin extends Plugin {
 
     @PermissionCallback
     private void audioPermissionCallback(PluginCall call) {
+        scanPermissionInFlight = false;
+        boolean includeFileSystem = pendingScanIncludeFileSystem;
+        pendingScanIncludeFileSystem = false;
         if (getPermissionState(audioPermissionAlias()) == PermissionState.GRANTED) {
-            resolveLocalAudioScan(call);
+            if (call != null) resolveLocalAudioScan(call, includeFileSystem);
         } else {
-            call.reject("Audio permission denied");
+            if (call != null) call.reject("Audio permission denied");
         }
     }
 
-    private void resolveLocalAudioScan(PluginCall call) {
-        try {
-            if (localAudioServer == null) {
-                localAudioServer = new LocalAudioServer(getContext());
+    @PermissionCallback
+    private void audioPermissionCallbackForAllFiles(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("granted", hasAllFilesAccess());
+        if (call != null) call.resolve(result);
+    }
+
+    private void resolveLocalAudioScan(PluginCall call, boolean includeFileSystem) {
+        new Thread(() -> {
+            try {
+                int port = getLocalAudioServer().start();
+                Set<String> knownPaths = new HashSet<>();
+                JSArray tracks = scanMediaStoreAudio(port, knownPaths);
+                boolean allFiles = hasAllFilesAccess();
+                if (allFiles && (tracks.length() == 0 || includeFileSystem)) {
+                    appendFileSystemAudio(port, tracks, knownPaths);
+                }
+                JSObject result = new JSObject();
+                result.put("tracks", tracks);
+                result.put("needsAllFilesAccess", tracks.length() == 0 && !allFiles);
+                call.resolve(result);
+            } catch (Exception error) {
+                call.reject(error.getMessage(), error);
             }
-            int port = localAudioServer.start();
-            JSArray tracks = new JSArray();
-            String[] projection = new String[]{
-                MediaStore.Audio.Media._ID,
-                MediaStore.Audio.Media.DISPLAY_NAME,
-                MediaStore.Audio.Media.TITLE,
-                MediaStore.Audio.Media.ARTIST,
-                MediaStore.Audio.Media.ALBUM,
-                MediaStore.Audio.Media.DURATION,
-                MediaStore.Audio.Media.SIZE,
-                MediaStore.Audio.Media.MIME_TYPE
-            };
-            try (Cursor cursor = getContext().getContentResolver().query(
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                projection,
-                MediaStore.Audio.Media.IS_MUSIC + " != 0",
-                null,
-                MediaStore.Audio.Media.TITLE + " COLLATE NOCASE ASC"
-            )) {
-                if (cursor != null) {
-                    int idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID);
-                    int nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME);
-                    int titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE);
-                    int artistColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST);
-                    int albumColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM);
-                    int durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION);
-                    int sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE);
-                    int mimeColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE);
-                    while (cursor.moveToNext()) {
-                        long id = cursor.getLong(idColumn);
-                        JSObject track = new JSObject();
-                        track.put("id", String.valueOf(id));
-                        track.put("fileName", cursor.getString(nameColumn));
-                        track.put("title", cursor.getString(titleColumn));
-                        track.put("artist", cursor.getString(artistColumn));
-                        track.put("album", cursor.getString(albumColumn));
-                        track.put("duration", cursor.getLong(durationColumn));
-                        track.put("fileSize", cursor.getLong(sizeColumn));
-                        track.put("mimeType", cursor.getString(mimeColumn));
-                        track.put("url", "http://127.0.0.1:" + port + "/audio/" + id);
-                        tracks.put(track);
-                    }
+        }, "folia-local-audio-scan").start();
+    }
+
+    private JSArray scanMediaStoreAudio(int port, Set<String> knownPaths) {
+        JSArray tracks = new JSArray();
+        String[] projection = new String[]{
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.DATA,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.SIZE,
+            MediaStore.Audio.Media.MIME_TYPE
+        };
+        try (Cursor cursor = getContext().getContentResolver().query(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            MediaStore.Audio.Media.IS_MUSIC + " != 0",
+            null,
+            MediaStore.Audio.Media.TITLE + " COLLATE NOCASE ASC"
+        )) {
+            if (cursor == null) return tracks;
+            int idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID);
+            int nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME);
+            int dataColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA);
+            int titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE);
+            int artistColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST);
+            int albumColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM);
+            int durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION);
+            int sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE);
+            int mimeColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE);
+            while (cursor.moveToNext()) {
+                long id = cursor.getLong(idColumn);
+                String filePath = cursor.getString(dataColumn);
+                if (filePath != null) knownPaths.add(filePath);
+                JSObject track = new JSObject();
+                track.put("id", String.valueOf(id));
+                track.put("fileName", cursor.getString(nameColumn));
+                track.put("title", cursor.getString(titleColumn));
+                track.put("artist", cursor.getString(artistColumn));
+                track.put("album", cursor.getString(albumColumn));
+                track.put("duration", cursor.getLong(durationColumn));
+                track.put("fileSize", cursor.getLong(sizeColumn));
+                track.put("mimeType", cursor.getString(mimeColumn));
+                track.put("url", "http://127.0.0.1:" + port + "/audio/" + id);
+                tracks.put(track);
+            }
+        } catch (Exception error) {
+            Log.w("FoliaNative", "MediaStore audio scan failed", error);
+        }
+        return tracks;
+    }
+
+    private void appendFileSystemAudio(int port, JSArray tracks, Set<String> knownPaths) {
+        List<File> roots = new ArrayList<>();
+        File primary = Environment.getExternalStorageDirectory();
+        if (primary != null) roots.add(primary);
+        try {
+            File[] storageVolumes = new File("/storage").listFiles();
+            if (storageVolumes != null) {
+                for (File volume : storageVolumes) {
+                    String name = volume.getName();
+                    if (!volume.isDirectory() || !volume.canRead()) continue;
+                    if ("emulated".equals(name) || "self".equals(name) || name.startsWith(".")) continue;
+                    roots.add(volume);
                 }
             }
-            JSObject result = new JSObject();
-            result.put("tracks", tracks);
-            call.resolve(result);
-        } catch (Exception error) {
-            call.reject(error.getMessage(), error);
+        } catch (Exception ignored) {
+        }
+
+        List<File> audioFiles = new ArrayList<>();
+        for (File root : roots) {
+            collectAudioFiles(root, audioFiles, 0);
+        }
+        audioFiles.sort(Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
+
+        for (File file : audioFiles) {
+            if (knownPaths.contains(file.getAbsolutePath())) continue;
+            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            try {
+                String encoded = URLEncoder.encode(file.getAbsolutePath(), "UTF-8");
+                String ref = "file-" + encoded;
+                JSObject track = new JSObject();
+                track.put("id", ref);
+                track.put("path", file.getAbsolutePath());
+                track.put("fileName", file.getName());
+                long duration = 0L;
+                String title = file.getName().replaceFirst("\\.[^.]+$", "");
+                String artist = "";
+                String album = "";
+                try {
+                    retriever.setDataSource(file.getAbsolutePath());
+                    String rawDuration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+                    duration = rawDuration != null ? Long.parseLong(rawDuration) : 0L;
+                    String embeddedTitle = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
+                    String embeddedArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST);
+                    String embeddedAlbum = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM);
+                    if (embeddedTitle != null && !embeddedTitle.trim().isEmpty()) title = embeddedTitle;
+                    if (embeddedArtist != null) artist = embeddedArtist;
+                    if (embeddedAlbum != null) album = embeddedAlbum;
+                } catch (Exception ignored) {
+                } finally {
+                    try { retriever.release(); } catch (Exception ignored) {}
+                }
+                track.put("title", title);
+                track.put("artist", artist);
+                track.put("album", album);
+                track.put("duration", duration);
+                track.put("fileSize", file.length());
+                track.put("mimeType", LocalAudioServer.guessMimeType(file.getName()));
+                track.put("url", "http://127.0.0.1:" + port + "/audio/" + ref);
+                tracks.put(track);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void collectAudioFiles(File directory, List<File> out, int depth) {
+        if (depth > 12 || out.size() >= 20000) return;
+        String name = directory.getName();
+        if (name.startsWith(".") || "Android".equals(name)) return;
+        File[] children = directory.listFiles();
+        if (children == null) return;
+        Arrays.sort(children, Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
+        for (File child : children) {
+            if (out.size() >= 20000) return;
+            try {
+                if (child.isDirectory()) {
+                    if (!child.getCanonicalPath().equals(directory.getCanonicalPath())) {
+                        collectAudioFiles(child, out, depth + 1);
+                    }
+                } else if (LocalAudioServer.isAudioFileName(child.getName())) {
+                    out.add(child);
+                }
+            } catch (Exception ignored) {
+            }
         }
     }
 

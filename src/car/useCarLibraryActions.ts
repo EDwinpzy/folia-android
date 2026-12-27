@@ -3,7 +3,6 @@
 import { useCallback, useRef, useState } from 'react';
 import {
     isAndroidNativeRuntime,
-    pickAndroidLocalMusic,
     scanAndroidDeviceMusic,
 } from '../services/nativeLocalMusic';
 import {
@@ -11,7 +10,7 @@ import {
     type DefaultMusicSettingsMode,
 } from './androidCarSettings';
 
-export type CarLibraryActionKind = 'scan' | 'import' | 'default-player';
+export type CarLibraryActionKind = 'scan' | 'default-player';
 
 export type CarLibraryActionResult = {
     kind: CarLibraryActionKind;
@@ -23,8 +22,9 @@ export type CarLibraryActionResult = {
 export type CarLibraryActionsModel = {
     busy: CarLibraryActionKind | null;
     result: CarLibraryActionResult | null;
+    needsAllFilesAccess: boolean;
     scanDeviceMusic: () => Promise<void>;
-    importMusic: () => Promise<void>;
+    scanAllFilesMusic: () => Promise<void>;
     openDefaultPlayerSettings: () => Promise<void>;
 };
 
@@ -34,6 +34,7 @@ export const useCarLibraryActions = (
 ): CarLibraryActionsModel => {
     const [busy, setBusy] = useState<CarLibraryActionKind | null>(null);
     const [result, setResult] = useState<CarLibraryActionResult | null>(null);
+    const [needsAllFilesAccess, setNeedsAllFilesAccess] = useState(false);
     const busyRef = useRef(false);
 
     const run = useCallback(async (
@@ -55,12 +56,14 @@ export const useCarLibraryActions = (
         }
     }, []);
 
-    const scanDeviceMusic = useCallback(async () => {
+    const scanWith = useCallback(async (allowAllFilesPrompt: boolean, includeFileSystem: boolean) => {
         await run('scan', async () => {
             if (!isAndroidNativeRuntime()) {
                 return { kind: 'scan', status: 'unavailable' };
             }
-            await scanAndroidDeviceMusic();
+            const scan = await scanAndroidDeviceMusic({ allowAllFilesPrompt, includeFileSystem });
+            setNeedsAllFilesAccess(scan.needsAllFilesAccess === true);
+            if (scan.needsAllFilesAccess) return { kind: 'scan', status: 'unavailable' };
             const count = await refreshLocalSongs();
             return {
                 kind: 'scan',
@@ -70,29 +73,8 @@ export const useCarLibraryActions = (
         });
     }, [refreshLocalSongs, run]);
 
-    const importMusic = useCallback(async () => {
-        await run('import', async () => {
-            if (!isAndroidNativeRuntime()) {
-                return { kind: 'import', status: 'unavailable' };
-            }
-            try {
-                const imported = await pickAndroidLocalMusic();
-                if (!imported.length) return null;
-            } catch (error) {
-                // The Android folder picker reports a confirmed folder without readable audio this way.
-                if (error instanceof Error && error.message === 'Picker returned RESULT_OK without a readable document uri') {
-                    return { kind: 'import', status: 'empty' };
-                }
-                throw error;
-            }
-            const count = await refreshLocalSongs();
-            return {
-                kind: 'import',
-                status: count > 0 ? 'success' : 'empty',
-                count,
-            };
-        });
-    }, [refreshLocalSongs, run]);
+    const scanDeviceMusic = useCallback(() => scanWith(false, false), [scanWith]);
+    const scanAllFilesMusic = useCallback(() => scanWith(true, true), [scanWith]);
 
     const openDefaultPlayerSettings = useCallback(async () => {
         await run('default-player', async () => {
@@ -108,8 +90,9 @@ export const useCarLibraryActions = (
     return {
         busy,
         result,
+        needsAllFilesAccess,
         scanDeviceMusic,
-        importMusic,
+        scanAllFilesMusic,
         openDefaultPlayerSettings,
     };
 };

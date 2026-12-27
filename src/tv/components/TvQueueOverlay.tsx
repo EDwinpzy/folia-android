@@ -1,7 +1,9 @@
 // src/tv/components/TvQueueOverlay.tsx
 
 import { ListMusic } from 'lucide-react';
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useCarSheetPresentation } from '../../car/carMotion';
 import { getSongArtistLabel } from '../../services/onlineMusic/songMetadata';
 import type { SongResult } from '../../types';
 import { resolveTvSongCoverUrl, TV_COVER_SIZE } from '../services/tvPlaybackSource';
@@ -14,14 +16,18 @@ export const TvQueueOverlay = ({
     onPlay,
     onClose,
     showCloseButton = true,
+    car = false,
 }: {
     queue: SongResult[];
     currentIndex: number;
     onPlay: (index: number) => void;
     onClose?: () => void;
     showCloseButton?: boolean;
+    car?: boolean;
 }) => {
     const { t } = useTranslation();
+    const panelRef = useRef<HTMLDivElement>(null);
+    const sheetHandlers = useCarSheetPresentation(car, panelRef, onClose);
 
     return (
         <section
@@ -31,12 +37,15 @@ export const TvQueueOverlay = ({
             onClick={dismissTvOverlayOnBackdrop(onClose)}
         >
             <div
-                className="tv-overlay-panel tv-queue-panel"
+                ref={panelRef}
+                className={`tv-overlay-panel tv-queue-panel${car ? ' is-car-sheet' : ''}`}
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="tv-queue-title"
+                {...sheetHandlers}
             >
-                <header className="tv-overlay-header">
+                {car && <div className="car-sheet-grabber" aria-hidden="true"><span /></div>}
+                <header className="tv-overlay-header" style={car ? { touchAction: 'none' } : undefined}>
                     <div>
                         <span className="tv-overlay-icon"><ListMusic size={22} /></span>
                         <span>

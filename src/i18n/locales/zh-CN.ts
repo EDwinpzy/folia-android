@@ -232,6 +232,10 @@ export default {
       "settingsOpened": "已打开系统设置，请选择默认音乐应用",
       "actionFailed": "操作失败，请重试",
       "unavailable": "当前设备不支持此操作",
+      "exploreUnsupported": "当前音乐平台暂不支持探索，可在歌单或推荐中浏览",
+      "rescan": "重新扫描",
+      "scanAllFiles": "检索 U 盘 / 全部目录",
+      "scanAllFilesHint": "媒体库暂无歌曲。授予「所有文件访问」后可检索本机目录与 U 盘。",
       "preparing": "正在准备歌曲…"
     },
     "effects": {

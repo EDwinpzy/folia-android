@@ -13,6 +13,10 @@ export default {
       "importing": "Mengimpor…",
       "unavailable": "Tidak tersedia di perangkat ini",
       "actionFailed": "Gagal. Coba lagi.",
+      "exploreUnsupported": "Jelajah tidak tersedia untuk layanan musik ini. Buka daftar putar atau rekomendasi.",
+      "rescan": "Pindai ulang",
+      "scanAllFiles": "Pindai USB / semua folder",
+      "scanAllFilesHint": "Tidak ada lagu di pustaka media. Izinkan akses Semua file untuk memindai folder perangkat dan USB.",
       "empty": "Tidak ada lagu untuk diimpor",
       "preparing": "Menyiapkan lagu…"
     },

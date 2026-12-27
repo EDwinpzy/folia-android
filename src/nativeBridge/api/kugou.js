@@ -5,6 +5,7 @@ import { krcDecrypt } from '../../services/onlineMusic/kugou/krcDecrypt';
 import {
   clearCookieCache,
   getKGCookie as readKGCookie,
+  removeBrowserCookiesForHosts,
   parseCookieString,
   parseKGCookieObject,
   saveProviderCookie,
@@ -127,21 +128,6 @@ export async function ensureKGCookie() {
   return getKGCookie();
 }
 
-async function persistKGLoginCookies(patch) {
-  const kuGoo = buildKuGooCookieValue(patch);
-  const cookiePatch = Object.assign(
-    {},
-    buildKGDeviceCookiePatch(await getKGDeviceIdentity()),
-    patch || {},
-  );
-  if (kuGoo && !cookiePatch.KuGoo) cookiePatch.KuGoo = kuGoo;
-  try {
-    await setBrowserCookies('https://www.kugou.com/', cookiePatch);
-    await setBrowserCookies('https://m.kugou.com/', cookiePatch);
-  } catch (_) {}
-  await saveProviderCookie('kg', cookiePatch);
-  await saveKGLoginPersist(cookiePatch);
-}
 /** Official KuGouMusicApi song_url hardcoded clientver for /v5/url */
 const KG_TRACKER_CLIENTVER = 11430;
 const KG_SONG_PAGE_ID = 967177915;
@@ -206,6 +192,9 @@ let kgVipSessionCache = {
   appToken: '', sourceToken: '', authAt: 0, at: 0,
 };
 let kgAuthRefreshPromise = null;
+let kgSessionEpoch = 0;
+let kgSessionWriteChain = Promise.resolve();
+let kgActiveQrKey = '';
 const kgPlayUrlCache = new Map();
 
 function md5(text) {
@@ -292,6 +281,82 @@ const KG_LEGACY_COOKIE_KEYS = [
   'MusicPack', 'musicpack', 'is_vip', 'IsVIP', 'isVIP', 'su_vip', 'm_type', 'y_type', 'music_vip',
   'VipLevel', 'vip_level', 'vip_endtime', 'vip_end_time', 'su_vip_end_time', 'm_end_time',
 ];
+
+const KG_ACCOUNT_COOKIE_NAMES = Array.from(new Set([
+  ...KG_LEGACY_COOKIE_KEYS,
+  'KuGoo', 'Kugoo', 'user_id', 'userpic', 'headpic', 'headimg', 'avatar', 'user_pic',
+  'pic', 'VIPType', 'VipType', 'is_vip', 'su_vip',
+]));
+
+async function clearStoredSession() {
+  kgPlayUrlCache.clear();
+  try {
+    const device = await loadKGDeviceIdentity();
+    await removeBrowserCookiesForHosts(KG_COOKIE_URLS, KG_ACCOUNT_COOKIE_NAMES);
+    await setBrowserCookies(KG_COOKIE_URLS[0], buildKGDeviceCookiePatch(device));
+    await chrome.storage.local.remove([KG_LOGIN_STORAGE_KEY, 'kgVipSession', 'foliaBridgeKgCookie']);
+  } catch (_) {}
+  kgVipSessionCache = {
+    userId: '', vipType: 0, vipToken: '', vipLabel: '', expireTime: '', isVip: false,
+    appToken: '', sourceToken: '', authAt: 0, at: 0,
+  };
+  kgSessionCache = { key: '', at: 0, session: null };
+  clearCookieCache();
+}
+
+const runExclusiveSessionWrite = (task) => {
+  const next = kgSessionWriteChain.then(task, task);
+  kgSessionWriteChain = next.then(() => undefined, () => undefined);
+  return next;
+};
+
+export async function clearKgSession() {
+  kgSessionEpoch += 1;
+  kgActiveQrKey = '';
+  await runExclusiveSessionWrite(clearStoredSession);
+}
+
+export function beginQrLogin() {
+  kgSessionEpoch += 1;
+  kgActiveQrKey = '';
+  return kgSessionEpoch;
+}
+
+export function cancelQrLogin(key) {
+  if (key && key === kgActiveQrKey) {
+    kgSessionEpoch += 1;
+    kgActiveQrKey = '';
+  }
+}
+
+async function writeLoginCookies(cookiePatch) {
+  await setBrowserCookies(KG_COOKIE_URLS[0], cookiePatch);
+  await setBrowserCookies(KG_COOKIE_URLS[1], cookiePatch);
+  await saveProviderCookie('kg', cookiePatch, { replace: true });
+  await saveKGLoginPersist(cookiePatch);
+  clearCookieCache();
+}
+
+async function persistReplacingSession(patch, isCurrent) {
+  const kuGoo = buildKuGooCookieValue(patch);
+  const cookiePatch = Object.assign(
+    {},
+    buildKGDeviceCookiePatch(await getKGDeviceIdentity()),
+    patch || {},
+  );
+  if (kuGoo && !cookiePatch.KuGoo) cookiePatch.KuGoo = kuGoo;
+  return runExclusiveSessionWrite(async () => {
+    if (!isCurrent()) return false;
+    await clearStoredSession();
+    if (!isCurrent()) return false;
+    await writeLoginCookies(cookiePatch);
+    if (!isCurrent()) {
+      await clearStoredSession();
+      return false;
+    }
+    return true;
+  });
+}
 
 async function clearLegacyKugouPlatformSession() {
   try {
@@ -2619,10 +2684,12 @@ async function fetchKGMobileVipInfo(cookieHeader) {
 }
 
 
-export async function getKGLoginStatus(cookieHeader) {
+export async function getKGLoginStatus(cookieHeader, { fast = false } = {}) {
   cookieHeader = cookieHeader || await ensureKGCookie();
   noteLibraryStep('kugou', 'platform:ready', { platform: KG_PLATFORM });
-  if (kgCookieUserId(cookieHeader) && kgCookieToken(cookieHeader)) {
+  if (fast) {
+    cookieHeader = await enrichKGCookieHeader(cookieHeader, { preferAppToken: false });
+  } else if (kgCookieUserId(cookieHeader) && kgCookieToken(cookieHeader)) {
     try {
       await syncKGVipCacheWithCookie(cookieHeader);
       // Soft refresh: try app token for VIP fields, but never poison web cookie token.
@@ -2644,7 +2711,7 @@ export async function getKGLoginStatus(cookieHeader) {
   let isVip = kgCookieHasVipSession(cookieHeader) || !!(cached && cached.isVip);
   let vipLabel = isVip ? ((cached && cached.vipLabel) || 'VIP') : '无VIP';
   let expireTime = (cached && cached.expireTime) || '';
-  if (loggedIn) {
+  if (loggedIn && !fast) {
     const vipInfo = await resolveKGSessionVip(cookieHeader, { vipType, isVip, vipLabel, nickname, avatar, expireTime });
     ({ vipType, isVip, vipLabel, expireTime } = vipInfo);
     if (vipInfo.nickname) nickname = vipInfo.nickname;
@@ -4838,6 +4905,7 @@ async function kgBuildQrDataUrl(text) {
 
 /** KuGouMusicApi `/login/qr/key` → login-user.kugou.com/v2/qrcode */
 export async function handleKGLoginQrKey() {
+  const generation = beginQrLogin();
   const body = await kgFetchWebSignedGet('https://login-user.kugou.com', '/v2/qrcode', {
     appid: KG_QR_KEY_APPID,
     type: 1,
@@ -4850,6 +4918,7 @@ export async function handleKGLoginQrKey() {
     || (body && (body.qrcode || body.key))
     || '',
   ).trim();
+  if (generation === kgSessionEpoch) kgActiveQrKey = key;
   return {
     provider: 'kg',
     code: key ? 200 : 500,
@@ -4898,6 +4967,8 @@ export const resolveKgQrTimeoutAsWaiting = (
 export async function handleKGLoginQrCheck(key, { includeProfile = true } = {}) {
   key = String(key || '').trim();
   if (!key) return { provider: 'kg', status: 0, code: 0, message: '缺少二维码 key' };
+  const generation = kgSessionEpoch;
+  const isCurrentLogin = () => generation === kgSessionEpoch;
   let body;
   try {
     body = await kgFetchWebSignedGet('https://login-user.kugou.com', '/v2/get_userinfo_qrcode', {
@@ -4926,6 +4997,9 @@ export async function handleKGLoginQrCheck(key, { includeProfile = true } = {}) 
   }
   const data = (body && body.data) || {};
   const status = Number(data.status != null ? data.status : body && body.status) || 0;
+  if (!isCurrentLogin()) {
+    return { provider: 'kg', status: 1, code: 1, loggedIn: false, stale: true, message: '二维码已失效' };
+  }
   const message = status === 0 ? '二维码已过期，请刷新'
     : (status === 1 ? '请用酷狗 App 扫码'
       : (status === 2 ? '已扫码，请在手机确认'
@@ -4967,11 +5041,22 @@ export async function handleKGLoginQrCheck(key, { includeProfile = true } = {}) 
   if (avatar) cookiePatch.pic = avatar;
   if (vipToken) cookiePatch.vip_token = vipToken;
   if (vipType) cookiePatch.vip_type = String(vipType);
+  if (!isCurrentLogin()) {
+    return { provider: 'kg', status: 1, code: 1, loggedIn: false, stale: true, message: '二维码已失效' };
+  }
+  let persisted = true;
   try {
-    await persistKGLoginCookies(cookiePatch);
-  } catch (_) {}
+    persisted = await persistReplacingSession(cookiePatch, isCurrentLogin);
+  } catch (_) {
+    persisted = false;
+  }
+  if (!persisted || !isCurrentLogin()) {
+    return { provider: 'kg', status: 1, code: 1, loggedIn: false, stale: true, message: '二维码已失效' };
+  }
   // QR token is android-compatible (appid 1005) — store as appToken for cloudlist/VIP.
-  await saveKGVipSessionCache(userId, {
+  const savedVip = await runExclusiveSessionWrite(async () => {
+    if (!isCurrentLogin()) return false;
+    await saveKGVipSessionCache(userId, {
     appToken: token,
     sourceToken: token,
     vipToken,
@@ -4979,7 +5064,12 @@ export async function handleKGLoginQrCheck(key, { includeProfile = true } = {}) 
     isVip: !!(vipType > 0 || vipToken),
     vipLabel: vipType === 33 || vipType === 4 ? '超级VIP' : (vipType || vipToken ? 'VIP' : ''),
     authAt: Date.now(),
+    });
+    return isCurrentLogin();
   });
+  if (!savedVip) {
+    return { provider: 'kg', status: 1, code: 1, loggedIn: false, stale: true, message: '二维码已失效' };
+  }
   // Folia reads the full profile after confirmation. Keep those network calls out of the poll.
   if (!includeProfile) {
     const cookieHeader = await ensureKGCookie();
@@ -5019,7 +5109,9 @@ export async function handleKGLoginCookie(raw) {
       message: '酷狗 cookie 缺少 userid 或 token',
     };
   }
-  await persistKGLoginCookies(normalized);
+  await runExclusiveSessionWrite(async () => {
+    await writeLoginCookies(Object.assign({}, buildKGDeviceCookiePatch(await getKGDeviceIdentity()), normalized));
+  });
   const cookieHeader = await ensureKGCookie();
   const info = await getKGLoginStatus(cookieHeader);
   return { ...info, saved: info.loggedIn, hasCookie: info.loggedIn };

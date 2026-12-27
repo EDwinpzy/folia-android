@@ -38,7 +38,7 @@ export const CREDENTIAL_WRITERS = {
         rememberConfirmedSignIn: ['token', 'userid', 'cookie'],
         // 其他响应带回的 cookie：函数自己去掉账号项
         rememberSessionCookies: ['cookie'],
-        // 桌面版的账号提示：只从确认的登录和 user_detail（桥接层填的是会话自己的账号）调用
+        // 登录提示的账号 id：只从确认的登录（桌面 IPC 或内置桥 status 4）和当前会话的 user_detail 调用
         rememberSignedInAccountId: ['userid'],
         // 清掉设备 id，其余 cookie 原样写回
         clearWebDeviceIdentity: ['cookie'],

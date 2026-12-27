@@ -16,9 +16,9 @@ afterEach(() => {
     vi.useRealTimers();
 });
 
-it('lets an Android KuGou poll receive a reply after 45 seconds and retains the regular bridge deadline', async () => {
+it('honours an explicit request timeout and retains the regular bridge deadline otherwise', async () => {
     const post = vi.spyOn(window, 'postMessage').mockImplementation(() => {});
-    const poll = requestFoliaExtension({ provider: 'kugou', operation: 'login_qr_check' });
+    const poll = requestFoliaExtension({ provider: 'kugou', operation: 'login_qr_check', timeoutMs: 65_000 });
     emit({ type: 'FOLIA_BRIDGE_PONG', extId: 'folia-native-android' });
     await vi.advanceTimersByTimeAsync(46_000);
     const id = (post.mock.calls.at(-1)?.[0] as { id: string }).id;

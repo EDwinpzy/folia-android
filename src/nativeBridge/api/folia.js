@@ -71,6 +71,8 @@ import {
   handleKGLoginQrCheck,
   handleKGLoginQrCreate,
   handleKGLoginQrKey,
+  cancelQrLogin,
+  clearKgSession,
   handleKGLyric,
   handleKGPlaylistTracks,
   handleKGSearch,
@@ -1134,7 +1136,6 @@ async function routeFoliaQqRequest(operation, params, segments, url, cookie) {
 async function handleFoliaKugouRequest(input, url) {
   const operation = String(input.operation || url.pathname);
   const params = mergeOperationParams(input, url);
-  const cookie = await ensureKGCookie();
 
   if (operation === 'register_dev') {
     return { status: 1, error_code: 0, data: { dfid: params.dfid || '' } };
@@ -1146,11 +1147,18 @@ async function handleFoliaKugouRequest(input, url) {
   if (operation === 'login_qr_check') {
     return await handleKGLoginQrCheck(firstValue(params.key, params.qrcode), { includeProfile: false });
   }
+  if (operation === 'login_qr_cancel') {
+    cancelQrLogin(String(firstValue(params.key, params.qrcode) || '').trim());
+    return { status: 1, code: 200 };
+  }
   if (operation === 'logout') {
+    await clearKgSession();
     return { status: 1, error_code: 0, code: 200 };
   }
+  const cookie = await ensureKGCookie();
   if (operation === 'user_detail') {
-    const info = await getKGLoginStatus(cookie);
+    // Keep account reads immediate: membership lookups run separately via user_vip_detail.
+    const info = await getKGLoginStatus(cookie, { fast: true });
     return {
       status: 1,
       error_code: 0,

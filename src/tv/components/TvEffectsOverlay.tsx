@@ -1,5 +1,6 @@
 import { Check, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useVisualizerBackgroundConfig } from '../../components/visualizer/useVisualizerBackgroundConfig';
 import type { VisualizerBackgroundMode, VisualizerMode } from '../../types';
 import {
     BackgroundModeGlyph,
@@ -11,16 +12,20 @@ import {
     getVisualizerBackgroundModeLabel,
 } from '../../components/visualizer/backgrounds/registry';
 import { TvOverlayCloseButton } from './TvOverlayCloseButton';
+import { useRef } from 'react';
+import { useCarSheetPresentation } from '../../car/carMotion';
 
 // src/tv/components/TvEffectsOverlay.tsx
 // Both effect families stay on one page and use the same D-pad geometry as the rest of TV.
 export const TvEffectsOverlay = ({
+    car = false,
     visualizerMode,
     backgroundMode,
     onVisualizerModeChange,
     onBackgroundModeChange,
     onClose,
 }: {
+    car?: boolean;
     visualizerMode: VisualizerMode;
     backgroundMode: VisualizerBackgroundMode;
     onVisualizerModeChange: (mode: VisualizerMode) => void;
@@ -28,16 +33,24 @@ export const TvEffectsOverlay = ({
     onClose?: () => void;
 }) => {
     const { t } = useTranslation();
+    const panelRef = useRef<HTMLDivElement>(null);
+    const sheetHandlers = useCarSheetPresentation(car, panelRef, onClose);
+    const { url } = useVisualizerBackgroundConfig();
+    const allowUrl = !car || url?.items?.some(item => item.id === url.selectedId && Boolean(item.url?.trim()));
+    const activeMode = !allowUrl && backgroundMode === 'url' ? 'common' : backgroundMode;
 
     return (
         <section id="tv-layer-effects" data-tv-layer="effects" className="tv-overlay tv-effects-overlay">
             <div
-                className="tv-overlay-panel tv-effects-panel"
+                ref={panelRef}
+                className={`tv-overlay-panel tv-effects-panel${car ? ' is-car-sheet' : ''}`}
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="tv-effects-title"
+                {...sheetHandlers}
             >
-                <header className="tv-overlay-header">
+                {car && <div className="car-sheet-grabber" aria-hidden="true"><span /></div>}
+                <header className="tv-overlay-header" style={car ? { touchAction: 'none' } : undefined}>
                     <div>
                         <span className="tv-overlay-icon"><Sparkles size={22} /></span>
                         <span>
@@ -84,7 +97,8 @@ export const TvEffectsOverlay = ({
                             data-tv-focus-group="effects-backgrounds"
                         >
                             {VISUALIZER_BACKGROUND_REGISTRY.map(entry => {
-                                const selected = entry.mode === backgroundMode;
+                                if (!allowUrl && entry.mode === 'url') return null;
+                                const selected = entry.mode === activeMode;
                                 return (
                                     <button
                                         key={entry.mode}

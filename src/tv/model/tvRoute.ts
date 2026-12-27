@@ -60,7 +60,7 @@ export const resolveTvBackRoute = (
         return route.page === 'home' ? TV_HOME_ROUTE : { ...route, overlay: 'controls' };
     }
     if (route.overlay === 'effects') {
-        return { ...route, overlay: 'controls' };
+        return route.page === 'home' ? TV_HOME_ROUTE : { ...route, overlay: 'controls' };
     }
     if (route.page === 'player') return TV_HOME_ROUTE;
     if (!offerExit) return null;

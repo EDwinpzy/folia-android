@@ -26,17 +26,11 @@ const radioCardKind = (card: LibraryHomeCard): TvOnlineCardKind => (
             : 'playlist'
 );
 
-/** 电台、歌单、专辑三行同时挂载，按遥控器几何导航顺序纵向排列。 */
-export const TvHomeLibraryRows = ({
-    account,
-    playlists,
-    online,
-    onPlayTracks,
-    onPlayPersonalFm,
-    onOpenCollection,
+// Keep playback and provider-specific card actions identical across the two layouts.
+export const TvRadioCards = ({
+    account, online, onPlayTracks, onPlayPersonalFm, onOpenCollection,
 }: {
     account: TvAccountModel;
-    playlists: ProviderCollection[];
     online: TvOnlineHomeModel;
     onPlayTracks: (songs: SongResult[], startIndex: number) => void;
     onPlayPersonalFm: (songs: SongResult[], launch: PersonalFmLaunch) => void;
@@ -75,39 +69,67 @@ export const TvHomeLibraryRows = ({
 
     return (
         <>
+            {!account.isAuthenticated ? (
+                <TvRowStatus focusKey="home-radio-status">
+                    {t('tv.home.loginForRadio')}
+                </TvRowStatus>
+            ) : !online.canUseRadio ? (
+                <TvRowStatus focusKey="home-radio-status">
+                    {t('tv.home.radioUnavailable')}
+                </TvRowStatus>
+            ) : online.radioStatus === 'error' ? (
+                <TvRowStatus focusKey="home-radio-status">
+                    {t('tv.home.radioError')}
+                </TvRowStatus>
+            ) : online.radioStatus === 'idle' || online.radioStatus === 'loading' ? (
+                <TvRowStatus focusKey="home-radio-status">
+                    {t('tv.home.loading')}
+                </TvRowStatus>
+            ) : online.radioCards.length === 0 ? (
+                <TvRowStatus focusKey="home-radio-status">
+                    {t('tv.home.radioEmpty')}
+                </TvRowStatus>
+            ) : online.radioCards.map(card => (
+                <TvOnlineCard
+                    key={card.id}
+                    card={card}
+                    kind={radioCardKind(card)}
+                    focusKey={`home-radio-${String(card.id)}`}
+                    onActivate={activateRadioCardForTv}
+                />
+            ))}
+        </>
+    );
+};
+
+/** 电台、歌单、专辑三行同时挂载，按遥控器几何导航顺序纵向排列。 */
+export const TvHomeLibraryRows = ({
+    account,
+    playlists,
+    online,
+    onPlayTracks,
+    onPlayPersonalFm,
+    onOpenCollection,
+}: {
+    account: TvAccountModel;
+    playlists: ProviderCollection[];
+    online: TvOnlineHomeModel;
+    onPlayTracks: (songs: SongResult[], startIndex: number) => void;
+    onPlayPersonalFm: (songs: SongResult[], launch: PersonalFmLaunch) => void;
+    onOpenCollection: (collection: ProviderCollection) => void;
+}) => {
+    const { t } = useTranslation();
+    const openOnlineCollection = useCallback((card: LibraryHomeCard) => {
+        onOpenCollection(onlineCardCollection(card) as unknown as ProviderCollection);
+    }, [onOpenCollection]);
+    return (
+        <>
             <TvMediaRow
                 title={t('tv.home.radio')}
                 focusGroup="home-radio"
             >
-                {!account.isAuthenticated ? (
-                    <TvRowStatus focusKey="home-radio-status">
-                        {t('tv.home.loginForRadio')}
-                    </TvRowStatus>
-                ) : !online.canUseRadio ? (
-                    <TvRowStatus focusKey="home-radio-status">
-                        {t('tv.home.radioUnavailable')}
-                    </TvRowStatus>
-                ) : online.radioStatus === 'error' ? (
-                    <TvRowStatus focusKey="home-radio-status">
-                        {t('tv.home.radioError')}
-                    </TvRowStatus>
-                ) : online.radioStatus === 'idle' || online.radioStatus === 'loading' ? (
-                    <TvRowStatus focusKey="home-radio-status">
-                        {t('tv.home.loading')}
-                    </TvRowStatus>
-                ) : online.radioCards.length === 0 ? (
-                    <TvRowStatus focusKey="home-radio-status">
-                        {t('tv.home.radioEmpty')}
-                    </TvRowStatus>
-                ) : online.radioCards.map(card => (
-                    <TvOnlineCard
-                        key={card.id}
-                        card={card}
-                        kind={radioCardKind(card)}
-                        focusKey={`home-radio-${String(card.id)}`}
-                        onActivate={activateRadioCardForTv}
-                    />
-                ))}
+                <TvRadioCards account={account} online={online} onPlayTracks={onPlayTracks}
+                    onPlayPersonalFm={onPlayPersonalFm} onOpenCollection={onOpenCollection} />
             </TvMediaRow>
 
             <TvMediaRow

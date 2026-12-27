@@ -44,7 +44,15 @@ export const useTvAccount = ({ onProviderSwitch }: { onProviderSwitch?: () => vo
 
     useEffect(() => {
         void hydrateTvProviderAccounts(providers.map(provider => provider.providerId))
-            .then(() => refreshTvProviderAccount(activeProviderId))
+            .then(() => Promise.allSettled(providers.map(provider => refreshTvProviderAccount(provider.providerId))))
+            .then(() => {
+                const state = useOnlineProviderAccountStore.getState();
+                if (state.accounts[state.activeProviderId]?.user) return;
+                const signedIn = providers.find(provider => state.accounts[provider.providerId]?.user);
+                if (signedIn && signedIn.providerId !== state.activeProviderId) {
+                    state.setActiveProviderId(signedIn.providerId);
+                }
+            })
             .catch(() => undefined);
         // Provider registration is stable at startup; the key covers a late mod registry load.
     }, [providerKey, activeProviderId]);

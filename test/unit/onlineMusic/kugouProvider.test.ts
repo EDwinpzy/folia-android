@@ -6,10 +6,12 @@ const requestMock = vi.hoisted(() => vi.fn());
 const anonymousSearchMock = vi.hoisted(() => vi.fn());
 const legacyPlayInfoMock = vi.hoisted(() => vi.fn());
 const transportState = vi.hoisted(() => ({ hasAuthenticatedSearchSession: true }));
+const nativeSession = vi.hoisted(() => ({ enabled: false }));
 
 vi.mock('@/services/onlineMusic/kugou/kugouTransport', async importOriginal => ({
     ...await importOriginal<typeof import('@/services/onlineMusic/kugou/kugouTransport')>(),
     getKugouTransportAvailability: () => ({ configured: false, reason: 'not-configured' }),
+    hasAndroidNativeSessionStorage: () => nativeSession.enabled,
     hasKugouAuthenticatedSearchSession: () => transportState.hasAuthenticatedSearchSession,
     requestKugouAnonymousSearch: anonymousSearchMock,
     requestKugou: requestMock,
@@ -2216,4 +2218,22 @@ it('finishes a bridge sign-in using the confirmed profile without waiting for me
     expect(requestMock).toHaveBeenCalledTimes(1);
     requestMock.mockResolvedValueOnce({});
     await auth.logout!();
+});
+
+it('restores a native-jar session after WebView localStorage lost the account hint', async () => {
+    const auth = kugouProvider.auth!;
+    sessionState.userId = '';
+    nativeSession.enabled = true;
+    requestMock.mockReset();
+    requestMock.mockResolvedValueOnce({
+        status: 1, data: { user_info: { userid: 'restored-user', nickname: '恢复用户' } },
+    }).mockResolvedValueOnce({});
+    try {
+        const user = await auth.getLoginStatus!();
+        expect(user).toMatchObject({ id: 'restored-user', nickname: '恢复用户' });
+        expect(requestMock).toHaveBeenCalledWith('user_detail', { userid: undefined });
+    } finally {
+        nativeSession.enabled = false;
+        sessionState.userId = 'web-session-user';
+    }
 });

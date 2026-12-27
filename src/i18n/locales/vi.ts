@@ -212,6 +212,7 @@ export default {
       "trackCount_other": "{{count}} bài hát"
     },
     "car": {
+      "brand": "Folia Music",
       "title": "Chế độ ô tô",
       "subtitle": "Vô lăng, cảm ứng và màn hình lớn",
       "nowPlaying": "Đang phát",
@@ -231,6 +232,10 @@ export default {
       "settingsOpened": "Đã mở cài đặt hệ thống. Hãy chọn ứng dụng nhạc mặc định.",
       "actionFailed": "Thao tác thất bại. Vui lòng thử lại.",
       "unavailable": "Thao tác này không khả dụng trên thiết bị này",
+      "exploreUnsupported": "Dịch vụ nhạc này chưa hỗ trợ Khám phá. Hãy duyệt danh sách phát hoặc đề xuất.",
+      "rescan": "Quét lại",
+      "scanAllFiles": "Quét USB / tất cả thư mục",
+      "scanAllFilesHint": "Thư viện không có bài hát. Cho phép Truy cập tất cả tệp để quét thư mục thiết bị và USB.",
       "preparing": "Đang chuẩn bị bài hát…"
     },
     "effects": {

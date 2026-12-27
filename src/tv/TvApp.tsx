@@ -95,7 +95,7 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
     const touchInput = useCarInputModality(isCar);
     const account = useTvAccount({ onProviderSwitch: player.pause });
     const library = useTvLibrary(account);
-    const online = useTvOnlineHome(account, !isCar);
+    const online = useTvOnlineHome(account);
     const { cancelRadioPlayback } = online;
     const currentSongKey = player.currentSong ? getPlaybackSongKey(player.currentSong) : null;
     const playbackHorizontalGesture = useMemo(createTvPlaybackHorizontalGesture, []);
@@ -116,7 +116,7 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
 
     const reportChunkFailure = useCallback((error: unknown) => {
         console.warn('[TV App] Chunk load failed', error);
-        if (routeRef.current.page === 'player') setChunkFailure(true);
+        if (routeRef.current.page === 'player' || routeRef.current.overlay === 'effects') setChunkFailure(true);
     }, []);
 
     const dismissChunkFailure = useCallback(() => {
@@ -202,9 +202,8 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
 
     const hideControls = useCallback(() => closeControls(), [closeControls]);
     const touchControls = useTvControlsAutoHide({
-        active: !chunkFailure && !carSeeking && route.page === 'player' && route.overlay === 'controls',
+        active: !isCar && !chunkFailure && !carSeeking && route.page === 'player' && route.overlay === 'controls',
         onHide: hideControls,
-        timeoutMs: isCar ? 10_000 : undefined,
     });
     const revealPlayerChromeFromTouch = useCallback(() => {
         revealPlayerChrome();
@@ -411,8 +410,9 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
     }, [isCar]);
 
     const openCarQueue = useCallback(() => {
+        cancelRadioPlayback();
         setRoute(current => ({ ...current, overlay: 'queue' }));
-    }, []);
+    }, [cancelRadioPlayback]);
 
     const openEffects = useCallback(() => {
         if (effectsChunkPrefetchFailedRef.current) {
@@ -616,9 +616,20 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
                         account={account}
                         library={library}
                         player={player}
+                        online={online}
+                        onOpenCollection={openCollection}
+                        onPlayPersonalFm={playPersonalFm}
+                        onOpenEffects={() => setRoute({ page: 'home', overlay: 'effects' })}
                         view={carView}
-                        onViewChange={setCarView}
-                        onActivateHero={library.localSongs.length || library.likedSongs.length ? activateHero : openSearch}
+                        onViewChange={view => {
+                            cancelRadioPlayback();
+                            setCarView(view);
+                        }}
+                        onActivateHero={() => {
+                            const songs = library.recentPlayedSongs.length ? library.recentPlayedSongs : library.likedSongs;
+                            if (songs.length) playTracks(songs, 0, true);
+                            else openSearch();
+                        }}
                         onOpenPlayer={openPlayer}
                         onOpenQueue={openCarQueue}
                         onOpenAccount={openAccount}
@@ -650,7 +661,7 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
                             onSeekingChange={isCar ? setCarSeeking : undefined}
                             onHome={isCar ? () => setRoute(TV_HOME_ROUTE) : undefined}
                             onOpenQueue={() => setRoute(current => ({ ...current, overlay: 'queue' }))}
-                            onOpenEffects={isCar ? undefined : openEffects}
+                            onOpenEffects={openEffects}
                             onRevealControls={revealPlayerChromeFromTouch}
                             onSongLikeChanged={library.applyLikedSongChange}
                             inert={route.overlay !== null && route.overlay !== 'controls'}
@@ -661,39 +672,48 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
                     <TvQueueOverlay
                         queue={player.queue}
                         currentIndex={player.currentIndex}
+                        car={isCar}
                         onClose={isCar ? goBack : undefined}
                         onPlay={index => {
+                            cancelRadioPlayback();
                             player.playQueueItem(index);
                             setRoute({ page: 'player', overlay: 'controls' });
                         }}
                     />
                 )}
                 {route.overlay === 'effects' && (
-                    <Suspense fallback={null}>
-                        <TvEffectsOverlay
-                            visualizerMode={player.visualizerMode}
-                            backgroundMode={player.backgroundMode}
-                            onVisualizerModeChange={player.setVisualizerMode}
-                            onBackgroundModeChange={player.setBackgroundMode}
-                            onClose={isCar ? goBack : undefined}
-                        />
-                    </Suspense>
+                    <TvChunkLoadBoundary onChunkError={reportChunkFailure}>
+                        <Suspense fallback={null}>
+                            <TvEffectsOverlay
+                                car={isCar}
+                                visualizerMode={player.visualizerMode}
+                                backgroundMode={player.backgroundMode}
+                                onVisualizerModeChange={player.setVisualizerMode}
+                                onBackgroundModeChange={player.setBackgroundMode}
+                                onClose={isCar ? goBack : undefined}
+                            />
+                        </Suspense>
+                    </TvChunkLoadBoundary>
                 )}
                 {route.overlay === 'collection' && collection && (
                     <TvCollectionOverlay
                         collection={collection}
+                        car={isCar}
+                        paginate={isCar}
                         onPlayTracks={playTracks}
                         onClose={isCar ? goBack : undefined}
                     />
                 )}
                 {route.overlay === 'search' && (
                     <TvSearchOverlay
+                        car={isCar}
                         onPlayTracks={playTracks}
                         onClose={isCar ? goBack : undefined}
                     />
                 )}
                 {route.overlay === 'login' && (
                     <TvLoginOverlay
+                        car={isCar}
                         account={account}
                         startError={loginError}
                         onSwitchConfirmed={closeAccount}

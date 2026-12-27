@@ -16,11 +16,13 @@ import { CarSeekBar } from './CarSeekBar';
 
 export const TvCarToolbar = ({
     player,
+    onTransportAction,
     onActivateHero,
     onOpenPlayer,
     onOpenQueue,
 }: {
     player: TvPlayerModel;
+    onTransportAction: () => void;
     onActivateHero: () => void;
     onOpenPlayer: () => void;
     onOpenQueue: () => void;
@@ -42,6 +44,8 @@ export const TvCarToolbar = ({
     return (
         <section
             id="tv-layer-car-console"
+            onClickCapture={onTransportAction}
+            onPointerDownCapture={onTransportAction}
             className="tv-car-console"
             aria-label={t('tv.car.title')}
             data-tv-focus-group="car-transport"

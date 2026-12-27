@@ -412,8 +412,7 @@ final class LocalAudioServer {
     ) throws IOException {
         String filePath = URLDecoder.decode(encodedPath, "UTF-8");
         File target = new File(filePath);
-        File root = Environment.getExternalStorageDirectory();
-        boolean insideRoot = root != null && filePath.startsWith(root.getPath() + File.separator);
+        boolean insideRoot = isAllowedExternalAudioPath(target.getCanonicalPath());
         if (!insideRoot || !target.isFile() || !isAudioFileName(filePath)) {
             Log.w(TAG, "external audio refused: " + filePath);
             writeStatus(output, 404, "Not Found");
@@ -427,6 +426,18 @@ final class LocalAudioServer {
             guessMimeType(filePath),
             () -> new FileInputStream(target)
         );
+    }
+
+    static boolean isAllowedExternalAudioPath(String canonicalPath) {
+        if (canonicalPath == null || canonicalPath.contains("/../")) return false;
+        File primary = Environment.getExternalStorageDirectory();
+        if (primary != null && canonicalPath.startsWith(primary.getPath() + File.separator)) return true;
+        if (!canonicalPath.startsWith("/storage/")) return false;
+        String relative = canonicalPath.substring("/storage/".length());
+        int slash = relative.indexOf('/');
+        if (slash <= 0) return false;
+        String volume = relative.substring(0, slash);
+        return !"self".equals(volume) && !"emulated".equals(volume) && !volume.startsWith(".");
     }
 
     /**

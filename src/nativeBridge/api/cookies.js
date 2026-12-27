@@ -40,7 +40,7 @@ const QQ_COOKIE_KEYS = [
 ];
 const KG_DOMAINS = ['kugou.com', '.kugou.com', 'www.kugou.com', 'm.kugou.com', '.kugou.net'];
 const KG_URLS = ['https://www.kugou.com/', 'https://kugou.com/', 'https://m.kugou.com/'];
-const KG_COOKIE_KEYS = [
+export const KG_COOKIE_KEYS = [
   'userid', 'token', 'KugooID', 'KuGoo', 'Kugoo', 'NickName', 'nickname', 'kg_mid', 'kugouid',
   'pic', 'user_pic', 'avatar', 'headpic', 'userpic', 'dfid', 'DFID', 'KToken', 't', 't1', 'KugooPwd',
   'vip_type', 'vip_token', 'VIPType', 'VipType', 'musicvip', 'MusicPack', 'musicpack', 'is_vip',
@@ -91,7 +91,7 @@ export function clearCookieCache() {
   cookieCache.clear();
 }
 
-export async function saveProviderCookie(provider, cookieHeader) {
+export async function saveProviderCookie(provider, cookieHeader, { replace = false } = {}) {
   const storageKey = BRIDGE_COOKIE_STORAGE_KEYS[provider];
   const cookie = typeof cookieHeader === 'string'
     ? cookieHeader.trim()
@@ -116,7 +116,7 @@ export async function saveProviderCookie(provider, cookieHeader) {
   if (!storageKey || !cookie || !chrome.storage?.local) return;
   try {
     const current = await chrome.storage.local.get([storageKey]);
-    const merged = mergeCookieHeaders(current?.[storageKey] || '', cookie);
+    const merged = replace ? cookie : mergeCookieHeaders(current?.[storageKey] || '', cookie);
     await chrome.storage.local.set({ [storageKey]: merged });
   } catch (_) {}
   clearCookieCache();

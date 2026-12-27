@@ -4,9 +4,6 @@ const PAGE_SOURCE = 'folia-web-page';
 const BRIDGE_SOURCE = 'folia-extension-bridge';
 const BRIDGE_PING_TIMEOUT_MS = 800;
 const BRIDGE_REQUEST_TIMEOUT_MS = 45_000;
-// Android gives the upstream poll 45 seconds. The page also needs time for the bridge
-// to return its waiting result or persist the confirmed account before replying.
-const ANDROID_KUGOU_QR_CHECK_TIMEOUT_MS = 65_000;
 
 export const FOLIA_EXTENSION_API_BASE = 'extension';
 
@@ -21,6 +18,7 @@ export interface FoliaBridgeRequest {
   params?: Record<string, unknown>;
   body?: unknown;
   headers?: Record<string, string>;
+  timeoutMs?: number;
 }
 
 interface PendingRequest {
@@ -138,10 +136,9 @@ export const requestFoliaExtension = async <T = unknown>(
     }
 
     const id = createRequestId();
-    const timeoutMs = bridgeExtensionId === 'folia-native-android'
-        && request.provider === 'kugou' && request.operation === 'login_qr_check'
-        ? ANDROID_KUGOU_QR_CHECK_TIMEOUT_MS
-        : BRIDGE_REQUEST_TIMEOUT_MS;
+  const timeoutMs = request.timeoutMs && request.timeoutMs > 0
+    ? request.timeoutMs
+    : BRIDGE_REQUEST_TIMEOUT_MS;
     return await new Promise<T>((resolve, reject) => {
         const timer = window.setTimeout(() => {
             pendingRequests.delete(id);

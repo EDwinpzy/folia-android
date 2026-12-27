@@ -232,6 +232,10 @@ export default {
       "settingsOpened": "System settings opened. Choose the default music app.",
       "actionFailed": "Action failed. Try again.",
       "unavailable": "This action is not available on this device",
+      "exploreUnsupported": "Explore is not available for this music service. Browse playlists or recommendations instead.",
+      "rescan": "Rescan",
+      "scanAllFiles": "Scan USB / all folders",
+      "scanAllFilesHint": "No songs in the media library. Allow All files access to scan device folders and USB drives.",
       "preparing": "Preparing the track…"
     },
     "effects": {

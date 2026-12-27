@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getPlaybackSongKey } from '../utils/appPlaybackGuards';
 import { resolveTvRemoteAction } from '../tv/input/tvKeys';
-import { formatTvTime } from '../tv/model/tvLyricFill';
 import type { TvPlayerModel } from '../tv/model/tvTypes';
 
 // Preview locally during a drag and commit one seek on the native change event.
@@ -14,23 +13,17 @@ export const CarSeekBar = ({ player, onSeekingChange }: {
     const { t } = useTranslation();
     const { currentTime, duration, seekTo } = player;
     const input = useRef<HTMLInputElement>(null);
-    const elapsed = useRef<HTMLSpanElement>(null);
     const dragging = useRef(false);
     const lastTick = useRef(-1);
     const track = player.currentSong ? getPlaybackSongKey(player.currentSong) : '';
     const sliderKey = `${player.currentIndex}:${track}`;
     const length = Number.isFinite(duration) && duration > 0 ? duration : 0;
     const paint = useCallback((seconds: number) => {
-        if (!input.current || !elapsed.current) return;
+        if (!input.current) return;
         const position = Math.min(length, Math.max(0, seconds));
         const tick = Math.floor(position * 4);
         if (!dragging.current && lastTick.current === tick) return;
         lastTick.current = tick;
-        const label = formatTvTime(position);
-        if (elapsed.current.textContent !== label) {
-            elapsed.current.textContent = label;
-            input.current.setAttribute('aria-valuetext', label);
-        }
         input.current.style.setProperty('--played', length ? `${position / length * 100}%` : '0%');
         if (!dragging.current) input.current.value = String(position);
     }, [length]);
@@ -58,8 +51,7 @@ export const CarSeekBar = ({ player, onSeekingChange }: {
     }, [onSeekingChange, sliderKey]);
 
     return (
-        <div className="car-seek">
-            <span ref={elapsed} />
+        <div className="car-seek car-seek-edge">
             <input
                 key={sliderKey}
                 type="range"
@@ -95,7 +87,6 @@ export const CarSeekBar = ({ player, onSeekingChange }: {
                     paint(currentTime.get());
                 }}
             />
-            <span>{formatTvTime(length)}</span>
         </div>
     );
 };

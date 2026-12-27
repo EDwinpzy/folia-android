@@ -1,7 +1,7 @@
 // src/tv/components/TvLoginOverlay.tsx
 
 import { Check, Loader2, QrCode, RefreshCw, ServerCog, UserRound } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ProviderAccountSummary } from '../../types/onlineMusic';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
@@ -10,6 +10,7 @@ import { LOGIN_CASE_TEXTS } from '../../components/login/window/loginCaseTexts';
 import type { TvAccountModel } from '../hooks/useTvAccount';
 import { TvOverlayCloseButton } from './TvOverlayCloseButton';
 import { dismissTvOverlayOnBackdrop } from './tvOverlayDismiss';
+import { useCarSheetPresentation } from '../../car/carMotion';
 
 const errorMessage = (error: unknown): string => (
     error instanceof Error ? error.message : String(error)
@@ -21,14 +22,18 @@ export const TvLoginOverlay = ({
     onSwitchConfirmed,
     onClose,
     showCloseButton = true,
+    car = false,
 }: {
     account: TvAccountModel;
     startError: string | null;
     onSwitchConfirmed: () => void;
     onClose?: () => void;
     showCloseButton?: boolean;
+    car?: boolean;
 }) => {
     const { t } = useTranslation();
+    const panelRef = useRef<HTMLDivElement>(null);
+    const sheetHandlers = useCarSheetPresentation(car, panelRef, onClose);
     const compactProviderStrip = useMediaQuery('(max-width: 600px)');
     const [actionError, setActionError] = useState<string | null>(null);
     const session = account.login;
@@ -119,12 +124,15 @@ export const TvLoginOverlay = ({
             onClick={dismissTvOverlayOnBackdrop(onClose)}
         >
             <div
-                className="tv-overlay-panel tv-login-panel"
+                ref={panelRef}
+                className={`tv-overlay-panel tv-login-panel${car ? ' is-car-sheet' : ''}`}
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="tv-login-title"
+                {...sheetHandlers}
             >
-                <header className="tv-overlay-header">
+                {car && <div className="car-sheet-grabber" aria-hidden="true"><span /></div>}
+                <header className="tv-overlay-header" style={car ? { touchAction: 'none' } : undefined}>
                     <div>
                         <span className="tv-overlay-icon">
                             {session ? <QrCode size={22} /> : <UserRound size={22} />}

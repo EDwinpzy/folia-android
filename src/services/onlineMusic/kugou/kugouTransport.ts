@@ -11,7 +11,7 @@ import { withLoginRequestLimit } from '../login/loginRequestLimit';
 // src/services/onlineMusic/kugou/kugouTransport.ts
 
 export const KUGOU_OPERATIONS = [
-    'register_dev', 'login_qr_key', 'login_qr_create', 'login_qr_check', 'logout',
+    'register_dev', 'login_qr_key', 'login_qr_create', 'login_qr_check', 'login_qr_cancel', 'logout',
     'user_detail', 'user_vip_detail', 'youth_union_vip', 'youth_day_vip', 'youth_day_vip_upgrade',
     'user_playlist', 'user_cloud', 'user_cloud_url', 'user_listen', 'search',
     'audio', 'krm_audio', 'song_url', 'song_climax', 'search_lyric', 'lyric', 'playlist_track_all',
@@ -27,12 +27,15 @@ export type KugouParams = Record<string, string | number | boolean | undefined>;
 
 // The requests a sign-in waits for. They get the sign-in's time limit; no other request does.
 const LOGIN_REQUESTS: ReadonlySet<KugouOperation> = new Set(['login_qr_key', 'login_qr_create', 'login_qr_check']);
+// 上游扫码长轮询本身可等 45 秒，原生桥还要留时间落盘并回传结果。
+const KUGOU_QR_BRIDGE_TIMEOUT_MS = 65_000;
 
 const ENDPOINTS: Record<KugouOperation, string> = {
     register_dev: '/register/dev',
     login_qr_key: '/login/qr/key',
     login_qr_create: '/login/qr/create',
     login_qr_check: '/login/qr/check',
+    login_qr_cancel: '/login/qr/cancel',
     logout: '/logout',
     user_detail: '/user/detail',
     user_vip_detail: '/user/vip/detail',
@@ -501,9 +504,17 @@ const readBridgeAccountId = (response: any): string => {
 
 /** 桥把可复用凭据放在自己的 cookie 罐里，渲染端只需要账号 id；没有它 getLoginStatus 会在建
  *  `user_detail` 请求前就退出，扫码登录明明成功也会变成 `account-refresh-failed`。 */
-const persistBridgeAccountHint = (response: any): void => {
+const persistBridgeAccountHint = (operation: KugouOperation, response: any): void => {
+    if (operation !== 'user_detail' && !(operation === 'login_qr_check' && Number(response?.status) === 4 && response?.loggedIn)) {
+        return;
+    }
     const userId = readBridgeAccountId(response);
-    if (userId) writeProviderSessionValue('kugou', 'userid', userId);
+    if (!userId) return;
+    if (operation === 'login_qr_check' && readProviderSessionValue('kugou', 'userid') !== userId) {
+        removeProviderSessionValue('kugou', 'cookie');
+        removeProviderSessionValue('kugou', 'token');
+    }
+    rememberSignedInAccountId(userId);
 };
 export const getKugouTransportAvailability = () => {
     if (typeof window !== 'undefined' && window.electron?.kugouRequest) return { configured: true } as const;
@@ -512,6 +523,14 @@ export const getKugouTransportAvailability = () => {
         ? { configured: true } as const
         : { configured: false, reason: 'not-configured' as const };
 };
+
+// On Android the reusable session cookies live in the native jar, which outlives WebView localStorage
+// when the process is stopped before storage flushes.
+export const hasAndroidNativeSessionStorage = (): boolean => (
+    typeof window !== 'undefined'
+    && isFoliaExtensionBridgeConfigured(getWebApiBase())
+    && Boolean((window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.())
+);
 
 // Routes one provider request through Electron IPC or an explicitly configured Web backend.
 export const requestKugou = async <T = unknown>(operation: KugouOperation, params: KugouParams = {}): Promise<T> => {
@@ -548,6 +567,7 @@ export const requestKugou = async <T = unknown>(operation: KugouOperation, param
                 operation,
                 method: 'GET',
                 params,
+                ...(operation === 'login_qr_check' ? { timeoutMs: KUGOU_QR_BRIDGE_TIMEOUT_MS } : {}),
             });
             if (body?.__foliaBridgeError) {
                 if (body.__foliaBridgeError === 'AUTH_REQUIRED') {
@@ -558,7 +578,7 @@ export const requestKugou = async <T = unknown>(operation: KugouOperation, param
                 }
                 throw new OnlineProviderError('network', body.message || body.__foliaBridgeError, 'kugou', body);
             }
-            persistBridgeAccountHint(body);
+            persistBridgeAccountHint(operation, body);
             return body as T;
         } catch (error) {
             if (error instanceof OnlineProviderError) throw error;

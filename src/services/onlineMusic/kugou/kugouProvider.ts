@@ -30,6 +30,7 @@ import { removeProviderSessionValue, readProviderSessionValue } from '../provide
 import i18n from '../../../i18n/config';
 import {
     getKugouTransportAvailability,
+    hasAndroidNativeSessionStorage,
     hasKugouAuthenticatedSearchSession,
     requestKugouAnonymousSearch,
     requestKugou,
@@ -1480,17 +1481,32 @@ export const kugouProvider: OnlineMusicProvider = {
                 transport: hasElectronTransport ? 'electron' : 'web',
                 hasWebUserId: Boolean(userId),
             });
-            if (!userId && !hasElectronTransport) return null;
+            const canRestoreNativeSession = hasAndroidNativeSessionStorage();
+            if (!userId && !hasElectronTransport && !canRestoreNativeSession) return null;
             try {
                 const response = await requestKugou('user_detail', { userid: userId || undefined });
                 let user = normalizeUser(response);
                 if (user.id && user.nickname) {
+                    const withCap = async <T,>(work: Promise<T>, ms: number, fallback: T): Promise<T> => {
+                        let timer: ReturnType<typeof setTimeout> | undefined;
+                        try {
+                            return await Promise.race([
+                                work.catch(() => fallback),
+                                new Promise<T>(resolve => { timer = setTimeout(() => resolve(fallback), ms); }),
+                            ]);
+                        } finally {
+                            if (timer !== undefined) clearTimeout(timer);
+                        }
+                    };
                     try {
-                        const claimedYouthVip = await ensureKugouYouthVip(String(user.id));
-                        const vipResponse = await requestKugou('user_vip_detail', { userid: String(user.id) });
-                        user = { ...user, vipType: normalizeKugouVipType(vipResponse) };
-                        if (claimedYouthVip && user.vipType === 0) {
-                            user = { ...user, vipType: 1 };
+                        // Restoring a persisted session must never block on VIP endpoints.
+                        const claimedYouthVip = canRestoreNativeSession
+                            ? false
+                            : await withCap(ensureKugouYouthVip(String(user.id)), 1_500, false);
+                        const vipResponse = await withCap(requestKugou('user_vip_detail', { userid: String(user.id) }), 1_500, null);
+                        if (vipResponse) {
+                            user = { ...user, vipType: normalizeKugouVipType(vipResponse) };
+                            if (claimedYouthVip && user.vipType === 0) user = { ...user, vipType: 1 };
                         }
                     } catch (error) {
                         console.warn('[KugouProvider] login-status:vip-error', error);
@@ -1537,13 +1553,17 @@ export const kugouProvider: OnlineMusicProvider = {
         },
         async checkLogin(key) {
             // 状态映射在 kugouLoginState.ts（两版共用、有单测）。
-            const response = await requestKugou<{ loggedIn?: boolean; profile?: unknown } | null>('login_qr_check', { key, qrcode: key });
+            const response = await requestKugou<{ loggedIn?: boolean; profile?: unknown; stale?: boolean } | null>('login_qr_check', { key, qrcode: key });
+            if (response?.stale) return { state: 'expired' };
             const state = mapKugouQrLoginState(response);
             if (state.state === 'confirmed' && response?.loggedIn && response.profile) {
                 const user = normalizeUser(response.profile);
                 if (user.id && user.nickname) confirmedQrProfile = { user, expiresAt: Date.now() + 30_000 };
             }
             return state;
+        },
+        async cancelLogin(key) {
+            await requestKugou('login_qr_cancel', { key }).catch(() => undefined);
         },
         describeLoginFailure: describeKugouLoginFailure,
     },
