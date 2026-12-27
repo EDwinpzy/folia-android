@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { resolveKgQrTimeoutAsWaiting } from '@/nativeBridge/api/kugou.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { handleKGLoginQrCheck, resolveKgQrTimeoutAsWaiting } from '@/nativeBridge/api/kugou.js';
 
 // test/unit/onlineMusic/kugouQrTimeout.test.ts
 // 现场报告：酷狗扫码轮询被安卓桥的 15 秒上限误杀（`Bridged request timed out after 15000ms`
@@ -21,4 +21,29 @@ describe('KuGou QR long-poll timeout policy', () => {
         expect(resolveKgQrTimeoutAsWaiting(0, 1)).toBe(true);
         expect(resolveKgQrTimeoutAsWaiting(1, 1)).toBe(false);
     });
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('acknowledges Folia QR confirmation without fetching a profile during the poll', async () => {
+    const fetchLogin = vi.fn().mockResolvedValue(Response.json({
+        data: { status: 4, userid: '42', token: 'test-only' },
+    }));
+    vi.stubGlobal('fetch', fetchLogin);
+    const store: Record<string, unknown> = {};
+    vi.stubGlobal('chrome', {
+        storage: { local: {
+            get: () => Promise.resolve(store),
+            set: (items: Record<string, unknown>) => Promise.resolve(Object.assign(store, items)),
+        } },
+        cookies: { getAll: () => Promise.resolve([]), set: () => Promise.resolve(undefined) },
+    });
+
+    const result = await handleKGLoginQrCheck('test-qr', { includeProfile: false });
+
+    expect(result).toEqual({
+        provider: 'kg', status: 4, code: 4, loggedIn: true, userId: '42',
+        profile: { userid: '42', nickname: '酷狗 42', avatar: '', vipType: 0 },
+    });
+    expect(fetchLogin).toHaveBeenCalledOnce();
 });

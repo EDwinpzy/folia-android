@@ -4895,7 +4895,7 @@ export const resolveKgQrTimeoutAsWaiting = (
   maxTimeouts = KG_QR_CHECK_MAX_CONSECUTIVE_TIMEOUTS,
 ) => Number(consecutiveTimeouts) < maxTimeouts;
 
-export async function handleKGLoginQrCheck(key) {
+export async function handleKGLoginQrCheck(key, { includeProfile = true } = {}) {
   key = String(key || '').trim();
   if (!key) return { provider: 'kg', status: 0, code: 0, message: '缺少二维码 key' };
   let body;
@@ -4980,6 +4980,17 @@ export async function handleKGLoginQrCheck(key) {
     vipLabel: vipType === 33 || vipType === 4 ? '超级VIP' : (vipType || vipToken ? 'VIP' : ''),
     authAt: Date.now(),
   });
+  // Folia reads the full profile after confirmation. Keep those network calls out of the poll.
+  if (!includeProfile) {
+    const cookieHeader = await ensureKGCookie();
+    if (kgCookieUserId(cookieHeader) !== userId || kgCookieToken(cookieHeader) !== token) {
+      throw new Error('KuGou QR session could not be saved');
+    }
+    return {
+      provider: 'kg', status: 4, code: 4, loggedIn: true, userId,
+      profile: { userid: userId, nickname: nickname || `酷狗 ${userId}`, avatar, vipType },
+    };
+  }
   const cookieHeader = await ensureKGCookie();
   const info = await getKGLoginStatus(cookieHeader);
   return {

@@ -956,6 +956,8 @@ type KugouLikedPlaylistRef = { listId: MediaId; globalCollectionId?: MediaId };
 
 const kugouLikedPlaylistRefCache = new Map<string, KugouLikedPlaylistRef>();
 
+// The built-in bridge returns the just-confirmed profile with the QR result.
+let confirmedQrProfile: { user: ProviderUser; expiresAt: number } | null = null;
 let lastSeenKugouUserId: string | null = null;
 
 // The row (`fileid`) each liked song has in the liked playlist, by track hash, as the last read of
@@ -1468,6 +1470,11 @@ export const kugouProvider: OnlineMusicProvider = {
         getLoginTexts: () => ({ title: 'home.loginTitleKugou', note: 'home.loginNoteKugou' }),
         async getLoginStatus() {
             const userId = readProviderSessionValue('kugou', 'userid');
+            const confirmed = confirmedQrProfile;
+            if (confirmed && confirmed.expiresAt > Date.now() && String(confirmed.user.id) === userId) {
+                confirmedQrProfile = null;
+                return confirmed.user;
+            }
             const hasElectronTransport = typeof window !== 'undefined' && Boolean(window.electron?.kugouRequest);
             console.info('[KugouProvider] login-status:start', {
                 transport: hasElectronTransport ? 'electron' : 'web',
@@ -1506,6 +1513,7 @@ export const kugouProvider: OnlineMusicProvider = {
         // The request takes the session as it is when it is made (`requestKugou`); the session and
         // what was read with it go at once, before the first wait and whatever KuGou answers.
         async logout() {
+            confirmedQrProfile = null;
             const told = requestKugou('logout').catch(() => undefined);
             ['cookie', 'token', 'userid', 'dfid'].forEach(key => removeProviderSessionValue('kugou', key));
             clearKugouLikedCaches();
@@ -1517,6 +1525,7 @@ export const kugouProvider: OnlineMusicProvider = {
         signInRanOut: () => kugouProvider.auth!.logout(),
         showsKeptAccountAtStart: true,
         async startLogin() {
+            confirmedQrProfile = null;
             const response = await requestKugou('login_qr_key');
             const data = dataOf(response);
             return String(valueOf(data, 'qrcode', 'qrkey', 'key', 'ticket') || '');
@@ -1528,7 +1537,13 @@ export const kugouProvider: OnlineMusicProvider = {
         },
         async checkLogin(key) {
             // 状态映射在 kugouLoginState.ts（两版共用、有单测）。
-            return mapKugouQrLoginState(await requestKugou('login_qr_check', { key, qrcode: key }));
+            const response = await requestKugou<{ loggedIn?: boolean; profile?: unknown } | null>('login_qr_check', { key, qrcode: key });
+            const state = mapKugouQrLoginState(response);
+            if (state.state === 'confirmed' && response?.loggedIn && response.profile) {
+                const user = normalizeUser(response.profile);
+                if (user.id && user.nickname) confirmedQrProfile = { user, expiresAt: Date.now() + 30_000 };
+            }
+            return state;
         },
         describeLoginFailure: describeKugouLoginFailure,
     },

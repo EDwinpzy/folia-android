@@ -58,7 +58,7 @@ export const TvLoginOverlay = ({
         || (session?.phase === 'scanned' ? t('home.qrScanned') : null)
         || (session?.phase === 'confirmed' ? t('login.readingAccount') : null)
         || (session?.phase === 'waiting'
-            ? (session.inBrowser ? t('home.loginCodeWaiting') : t('tv.login.waiting'))
+            ? (session.inBrowser ? t('home.loginCodeWaiting') : t('tv.home.loginHint'))
             : null)
         || (session?.phase === 'ready' ? t('login.openBrowser') : null)
         || backendFailure?.title

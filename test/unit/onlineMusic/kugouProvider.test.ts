@@ -2202,3 +2202,18 @@ describe('kugouProvider', () => {
         expect(requestMock).not.toHaveBeenCalledWith('playlist_tracks_add', expect.anything());
     });
 });
+
+it('finishes a bridge sign-in using the confirmed profile without waiting for membership requests', async () => {
+    const auth = kugouProvider.auth!;
+    sessionState.userId = 'car-test-user';
+    requestMock.mockReset();
+    requestMock.mockResolvedValueOnce({
+        status: 4, loggedIn: true,
+        profile: { userid: sessionState.userId, nickname: '车机测试', vipType: 1 },
+    });
+    expect(await auth.checkLogin!('test-qr')).toEqual({ state: 'confirmed' });
+    expect(await auth.getLoginStatus!()).toMatchObject({ id: sessionState.userId, nickname: '车机测试', vipType: 1 });
+    expect(requestMock).toHaveBeenCalledTimes(1);
+    requestMock.mockResolvedValueOnce({});
+    await auth.logout!();
+});

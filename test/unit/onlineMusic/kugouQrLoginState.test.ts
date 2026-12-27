@@ -13,6 +13,14 @@ describe('mapKugouQrLoginState', () => {
         expect(mapKugouQrLoginState({ status: 4 })).toEqual({ state: 'confirmed' });
     });
 
+    it('lets the session preserve the scan prompt through a long-poll timeout', () => {
+        expect(mapKugouQrLoginState({ status: 1, timedOut: true })).toEqual({ state: 'error', transient: true });
+    });
+
+    it('does not confirm a native response that did not supply credentials', () => {
+        expect(mapKugouQrLoginState({ status: 4, error: 'QR_NO_TOKEN' })).toMatchObject({ state: 'error' });
+    });
+
     it('reads the status from a nested body', () => {
         expect(mapKugouQrLoginState({ data: { status: 1 } })).toEqual({ state: 'waiting' });
         expect(mapKugouQrLoginState({ body: { data: { status: 4 } } })).toEqual({ state: 'confirmed' });

@@ -1144,7 +1144,7 @@ async function handleFoliaKugouRequest(input, url) {
     return await handleKGLoginQrCreate(firstValue(params.key, params.qrcode));
   }
   if (operation === 'login_qr_check') {
-    return await handleKGLoginQrCheck(firstValue(params.key, params.qrcode));
+    return await handleKGLoginQrCheck(firstValue(params.key, params.qrcode), { includeProfile: false });
   }
   if (operation === 'logout') {
     return { status: 1, error_code: 0, code: 200 };
