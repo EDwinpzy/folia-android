@@ -128,6 +128,8 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
 
     useNativeBackButton();
 
+    useEffect(() => omni.watchProviders(() => undefined), []);
+
     useEffect(() => {
         const idleWindow = window as Window & {
             requestIdleCallback?: (
