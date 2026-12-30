@@ -63,6 +63,7 @@ import {
 } from './qq-native-login.js';
 import {
   claimKGYouthDayVip,
+  clearKugouAuthSession,
   ensureKGCookie,
   getKGYouthUnionVip,
   getKGLoginStatus,
@@ -1147,10 +1148,18 @@ async function handleFoliaKugouRequest(input, url) {
     return await handleKGLoginQrCheck(firstValue(params.key, params.qrcode));
   }
   if (operation === 'logout') {
+    await clearKugouAuthSession();
     return { status: 1, error_code: 0, code: 200 };
   }
   if (operation === 'user_detail') {
     const info = await getKGLoginStatus(cookie);
+    if (info?.authExpired) {
+      return {
+        __foliaBridgeError: 'AUTH_REQUIRED',
+        error_code: info.errorCode || 20018,
+        message: info.message || '酷狗登录已过期，请重新登录',
+      };
+    }
     return {
       status: 1,
       error_code: 0,
@@ -1204,6 +1213,13 @@ async function handleFoliaKugouRequest(input, url) {
         hashSq: params.hashSq || params.hash_sq || params.sqhash,
       },
     );
+    if (result?.authExpired) {
+      return {
+        __foliaBridgeError: 'AUTH_REQUIRED',
+        error_code: result.errorCode || 20018,
+        message: result.message || '酷狗登录已过期，请重新登录',
+      };
+    }
     return {
       status: 1,
       error_code: result?.url ? 0 : 20027,
