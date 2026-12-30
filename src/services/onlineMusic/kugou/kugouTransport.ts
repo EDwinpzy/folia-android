@@ -11,7 +11,7 @@ import { withLoginRequestLimit } from '../login/loginRequestLimit';
 // src/services/onlineMusic/kugou/kugouTransport.ts
 
 export const KUGOU_OPERATIONS = [
-    'register_dev', 'login_qr_key', 'login_qr_create', 'login_qr_check', 'logout',
+    'register_dev', 'login_qr_key', 'login_qr_create', 'login_qr_check', 'login_token', 'logout',
     'user_detail', 'user_vip_detail', 'youth_union_vip', 'youth_day_vip', 'youth_day_vip_upgrade',
     'user_playlist', 'user_cloud', 'user_cloud_url', 'user_listen', 'search',
     'audio', 'krm_audio', 'song_url', 'song_climax', 'search_lyric', 'lyric', 'playlist_track_all',
@@ -33,6 +33,7 @@ const ENDPOINTS: Record<KugouOperation, string> = {
     login_qr_key: '/login/qr/key',
     login_qr_create: '/login/qr/create',
     login_qr_check: '/login/qr/check',
+    login_token: '/login/token',
     logout: '/logout',
     user_detail: '/user/detail',
     user_vip_detail: '/user/vip/detail',
@@ -433,6 +434,26 @@ const rememberConfirmedSignIn = (signIn: { token: string; userId: string }, cook
     writeProviderSessionValue('kugou', 'userid', signIn.userId);
 };
 
+/**
+ * Same-session token rotation (registered for Dedicatus D604): only updates stored token when both
+ * userid and the sent token still match, preventing stale refresh responses from overwriting logout/switch.
+ */
+const rememberRenewedSession = (
+    sent: { userId: string; token: string },
+    nextToken: string,
+    cookieEntries: string[],
+): void => {
+    const trimmed = nextToken.trim();
+    if (!trimmed || /[;\s]/.test(trimmed)) return;
+    const currentUserId = readProviderSessionValue('kugou', 'userid') || '';
+    const currentToken = readProviderSessionValue('kugou', 'token') || '';
+    if (sent.userId && currentUserId && currentUserId !== sent.userId) return;
+    if (sent.token && currentToken && currentToken !== sent.token) return;
+    writeProviderSessionValue('kugou', 'token', trimmed);
+    const kept = cookieEntries.filter(entry => !ACCOUNT_COOKIE_ENTRY.test(entry));
+    if (kept.length) writeProviderSessionValue('kugou', 'cookie', kept.join('; '));
+};
+
 const ACCOUNT_COOKIE_ENTRY = /^(token|userid|user_id)=/i;
 
 /**
@@ -452,7 +473,7 @@ const rememberSignedInAccountId = (userId: string): void => {
     writeProviderSessionValue('kugou', 'userid', userId);
 };
 
-const persistWebSession = (operation: KugouOperation, response: any): void => {
+const persistWebSession = (operation: KugouOperation, response: any, sentSession?: { userId: string; token: string }): void => {
     const signIn = confirmedSignIn(operation, response);
     const cookies = response?.cookie || response?.data?.cookie;
     const cookieEntries = (typeof cookies === 'string' ? cookies.split(';')
@@ -462,6 +483,12 @@ const persistWebSession = (operation: KugouOperation, response: any): void => {
     // Half of a pair is not taken: the other half would be the previous account's. Account cookies of
     // any other answer are left out, like its account fields.
     if (signIn?.token) rememberConfirmedSignIn({ token: signIn.token, userId: signIn.userId }, cookieEntries);
+    else if (operation === 'login_token' && sentSession) {
+        const payload = responsePayload(response);
+        const renewedToken = typeof payload?.token === 'string' ? payload.token.trim() : '';
+        if (renewedToken) rememberRenewedSession(sentSession, renewedToken, cookieEntries);
+        else rememberSessionCookies(cookieEntries);
+    }
     else rememberSessionCookies(cookieEntries);
     const dfid = responsePayload(response)?.dfid;
     if (dfid) writeProviderSessionValue('kugou', 'dfid', String(dfid));
@@ -543,6 +570,12 @@ export const requestKugou = async <T = unknown>(operation: KugouOperation, param
     }
     if (isFoliaExtensionBridgeConfigured(base)) {
         try {
+            const sentSession = operation === 'login_token'
+                ? {
+                    userId: readProviderSessionValue('kugou', 'userid') || '',
+                    token: readProviderSessionValue('kugou', 'token') || '',
+                }
+                : undefined;
             const body = await requestFoliaExtension<any>({
                 provider: 'kugou',
                 operation,
@@ -559,12 +592,22 @@ export const requestKugou = async <T = unknown>(operation: KugouOperation, param
                 throw new OnlineProviderError('network', body.message || body.__foliaBridgeError, 'kugou', body);
             }
             persistBridgeAccountHint(body);
+            if (operation === 'login_token' && sentSession) {
+                const renewedToken = typeof body?.data?.token === 'string' ? body.data.token.trim() : '';
+                if (renewedToken) rememberRenewedSession(sentSession, renewedToken, []);
+            }
             return body as T;
         } catch (error) {
             if (error instanceof OnlineProviderError) throw error;
             throw toKugouProviderError(operation, error);
         }
     }    const execute = async (targetOperation: KugouOperation, targetParams: KugouParams): Promise<any> => {
+        const sentSession = targetOperation === 'login_token'
+            ? {
+                userId: readProviderSessionValue('kugou', 'userid') || '',
+                token: readProviderSessionValue('kugou', 'token') || '',
+            }
+            : undefined;
         const query = new URLSearchParams();
         Object.entries(targetParams).forEach(([key, value]) => {
             if (value !== undefined) query.set(key, String(value));
@@ -585,7 +628,7 @@ export const requestKugou = async <T = unknown>(operation: KugouOperation, param
         // Every request made for a sign-in operation is limited, the device registration it may need too.
         const responseBody = await (limited ? withLoginRequestLimit(send) : send());
         // What a sign-out is answered with is the session that just left: it is not written back.
-        if (targetOperation !== 'logout') persistWebSession(targetOperation, responseBody);
+        if (targetOperation !== 'logout') persistWebSession(targetOperation, responseBody, sentSession);
         const body = responseBody?.body ?? responseBody;
         return body;
     };

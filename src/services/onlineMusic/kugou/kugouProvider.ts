@@ -37,6 +37,7 @@ import {
 } from './kugouTransport';
 import { describeKugouLoginFailure } from './kugouLoginFailure';
 import { mapKugouQrLoginState } from './kugouLoginState';
+import { keepKugouSessionFresh, stopKugouSessionRefresh } from './kugouSessionRefresh';
 import { describeKugouFailure, isKugouTimeout, kugouNoUrlError } from './kugouFailure';
 import { errorFields } from '../../../utils/errorText';
 import { LISTENING_RANK_RANGES, listeningRankCollection, listeningRankPage, withListenCount } from '../listeningRank';
@@ -1497,7 +1498,11 @@ export const kugouProvider: OnlineMusicProvider = {
                     hasNickname: Boolean(user.nickname),
                     hasAvatar: Boolean(user.avatarUrl),
                 });
-                return user.id && user.nickname ? user : null;
+                if (user.id && user.nickname) {
+                    keepKugouSessionFresh();
+                    return user;
+                }
+                return null;
             } catch (error) {
                 console.warn('[KugouProvider] login-status:error', error);
                 throw error;
@@ -1506,6 +1511,7 @@ export const kugouProvider: OnlineMusicProvider = {
         // The request takes the session as it is when it is made (`requestKugou`); the session and
         // what was read with it go at once, before the first wait and whatever KuGou answers.
         async logout() {
+            stopKugouSessionRefresh();
             const told = requestKugou('logout').catch(() => undefined);
             ['cookie', 'token', 'userid', 'dfid'].forEach(key => removeProviderSessionValue('kugou', key));
             clearKugouLikedCaches();
@@ -1528,7 +1534,9 @@ export const kugouProvider: OnlineMusicProvider = {
         },
         async checkLogin(key) {
             // 状态映射在 kugouLoginState.ts（两版共用、有单测）。
-            return mapKugouQrLoginState(await requestKugou('login_qr_check', { key, qrcode: key }));
+            const state = mapKugouQrLoginState(await requestKugou('login_qr_check', { key, qrcode: key }));
+            if (state.state === 'confirmed') keepKugouSessionFresh();
+            return state;
         },
         describeLoginFailure: describeKugouLoginFailure,
     },
@@ -1541,6 +1549,7 @@ export const kugouProvider: OnlineMusicProvider = {
             if (stopped) return;
             const userId = readProviderSessionValue('kugou', 'userid');
             if (!userId) return;
+            keepKugouSessionFresh();
             void ensureKugouYouthVip(String(userId)).catch(error => {
                 console.warn('[KugouProvider] vip-watch:failed', error);
             });
@@ -1549,6 +1558,7 @@ export const kugouProvider: OnlineMusicProvider = {
         return () => {
             stopped = true;
             clearInterval(timer);
+            stopKugouSessionRefresh();
         };
     },
     library: {

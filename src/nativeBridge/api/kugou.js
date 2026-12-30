@@ -87,6 +87,58 @@ async function saveKGLoginPersist(patch) {
   if (patch.KUGOU_API_WEBGL) payload.KUGOU_API_WEBGL = String(patch.KUGOU_API_WEBGL);
   if (kuGoo) payload.KuGoo = kuGoo;
   try { await chrome.storage.local.set({ [KG_LOGIN_STORAGE_KEY]: payload }); } catch (_) {}
+  void syncKugouNativeBackgroundSession(payload);
+}
+
+function getFoliaNativePlugin() {
+  try {
+    return (typeof globalThis !== 'undefined' && globalThis.Capacitor && globalThis.Capacitor.Plugins && globalThis.Capacitor.Plugins.FoliaNative)
+      || (typeof window !== 'undefined' && window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.FoliaNative)
+      || null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function syncKugouNativeBackgroundSession(payload) {
+  const plugin = getFoliaNativePlugin();
+  if (!plugin || typeof plugin.syncKugouBackgroundSession !== 'function') return;
+  try {
+    const device = await loadKGDeviceIdentity();
+    const header = await getKGCookie().catch(() => '');
+    const dfid = String(payload.dfid || kgCookieDfid(header) || '').trim();
+    await plugin.syncKugouBackgroundSession({
+      userid: String(payload.userid || ''),
+      token: String(payload.token || ''),
+      t1: String(payload.t1 || ''),
+      dfid,
+      guid: String(payload.KUGOU_API_GUID || device?.guid || ''),
+      mid: String(payload.KUGOU_API_MID || device?.mid || ''),
+      dev: String(payload.KUGOU_API_DEV || device?.dev || ''),
+      mac: String(payload.KUGOU_API_MAC || device?.mac || ''),
+      vip_token: String(payload.vip_token || ''),
+      vip_type: String(payload.vip_type || ''),
+      savedAt: Number(payload.savedAt || Date.now()),
+    });
+  } catch (_) {}
+}
+
+async function readKugouNativeBackgroundSession() {
+  const plugin = getFoliaNativePlugin();
+  if (!plugin || typeof plugin.readKugouBackgroundSession !== 'function') return null;
+  try {
+    const res = await plugin.readKugouBackgroundSession();
+    if (!res || !res.userid || !res.token) return null;
+    return res;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function clearKugouNativeBackgroundSession() {
+  const plugin = getFoliaNativePlugin();
+  if (!plugin || typeof plugin.clearKugouBackgroundSession !== 'function') return;
+  try { await plugin.clearKugouBackgroundSession(); } catch (_) {}
 }
 
 async function restoreKGLoginPersistIfNeeded() {
@@ -94,12 +146,40 @@ async function restoreKGLoginPersistIfNeeded() {
   if (kgSessionChangeCount) return false;
   let header = '';
   try { header = await getKGCookie(); } catch (_) {}
-  if (kgCookieUserId(header) && kgCookieToken(header)) return false;
+  const hasCookieAuth = Boolean(kgCookieUserId(header) && kgCookieToken(header));
   let stored = null;
   try {
     const hit = await chrome.storage.local.get([KG_LOGIN_STORAGE_KEY]);
     stored = hit && hit[KG_LOGIN_STORAGE_KEY];
   } catch (_) {}
+  const nativeBg = await readKugouNativeBackgroundSession();
+  if (generation !== kgSessionGeneration || kgSessionChangeCount) return false;
+  const storedSavedAt = Number(stored && stored.savedAt || 0);
+  const nativeSavedAt = Number(nativeBg && nativeBg.savedAt || 0);
+  const nativeHasNewerToken = Boolean(
+    nativeBg && !nativeBg.authExpired && nativeBg.userid && nativeBg.token
+    && (
+      !stored
+      || (String(nativeBg.userid) === String(stored.userid || stored.KugooID || '')
+        && nativeBg.token !== String(stored.token || stored.t || '')
+        && nativeSavedAt > storedSavedAt)
+    )
+  );
+  if (nativeHasNewerToken) {
+    stored = Object.assign({}, stored || {}, {
+      userid: String(nativeBg.userid),
+      KugooID: String(nativeBg.userid),
+      token: String(nativeBg.token),
+      t: String(nativeBg.token),
+      ...(nativeBg.t1 ? { t1: String(nativeBg.t1) } : {}),
+      ...(nativeBg.vip_token ? { vip_token: String(nativeBg.vip_token) } : {}),
+      ...(nativeBg.vip_type ? { vip_type: String(nativeBg.vip_type) } : {}),
+      savedAt: nativeSavedAt || Date.now(),
+    });
+    try { await chrome.storage.local.set({ [KG_LOGIN_STORAGE_KEY]: stored }); } catch (_) {}
+  } else if (hasCookieAuth) {
+    return false;
+  }
   const userId = String(stored && (stored.userid || stored.KugooID) || '').trim();
   const token = String(stored && (stored.token || stored.t) || '').trim();
   if (!userId || !token) return false;
@@ -407,6 +487,7 @@ export async function clearKugouAuthSession() {
     };
     kgVipTokenRefreshAt = 0;
     kgPlayUrlCache.clear();
+    await clearKugouNativeBackgroundSession();
   });
 }
 
@@ -766,18 +847,43 @@ async function refreshKGLoginByToken(cookieHeader, generation) {
       }
       if (!nextToken && !vipToken) continue;
       if (generation !== kgSessionGeneration) return null;
-      // Never overwrite browser web token with android token — only persist vip fields.
+      // Rotate the persisted Android-bridge token along with vip fields so periodic refresh extends the session.
+      const rotatedToken = nextToken || token;
       try {
         const cookiePatch = {};
+        if (nextToken) {
+          cookiePatch.token = nextToken;
+          cookiePatch.t = nextToken;
+        }
         if (data.t1) cookiePatch.t1 = String(data.t1);
         if (vipToken) cookiePatch.vip_token = vipToken;
         if (vipType) cookiePatch.vip_type = String(vipType);
         if (Object.keys(cookiePatch).length) await setBrowserCookies('https://www.kugou.com/', cookiePatch);
       } catch (_) {}
       if (generation !== kgSessionGeneration) return null;
+      if (nextToken) {
+        let prevPersist = null;
+        try {
+          const hit = await chrome.storage.local.get([KG_LOGIN_STORAGE_KEY]);
+          prevPersist = hit && hit[KG_LOGIN_STORAGE_KEY];
+        } catch (_) {}
+        if (generation === kgSessionGeneration && !kgSessionChangeCount) {
+          const device = await getKGDeviceIdentity(cookieHeader);
+          await saveKGLoginPersist(Object.assign({}, prevPersist || {}, {
+            userid: String(data.userid || userId),
+            KugooID: String(data.userid || userId),
+            token: nextToken,
+            t: nextToken,
+            ...(data.t1 ? { t1: String(data.t1) } : {}),
+            ...(vipToken ? { vip_token: vipToken } : {}),
+            ...(resolvedVipType ? { vip_type: String(resolvedVipType) } : {}),
+            ...buildKGDeviceCookiePatch(device),
+          }));
+        }
+      }
       await saveKGVipSessionCache(userId, {
         appToken: nextToken || '',
-        sourceToken: token,
+        sourceToken: rotatedToken,
         vipToken,
         vipType: resolvedVipType,
         isVip: !!(resolvedVipType > 0 || vipToken || isVipFlag),
@@ -797,6 +903,7 @@ async function refreshKGLoginByToken(cookieHeader, generation) {
         vipToken,
         vipType,
         userId: String(data.userid || userId),
+        t1: data.t1 ? String(data.t1) : '',
         raw: data,
       };
     } catch (error) {
@@ -885,6 +992,46 @@ async function ensureKGAndroidAuth(cookieHeader, opts, generation = kgSessionGen
 
 export function resolveKGEffectiveVipToken(cookieHeader, cached) {
   return kgCookieVipToken(cookieHeader) || (cached && cached.vipToken) || '';
+}
+
+/**
+ * Force or reuse a KuGou token refresh for periodic keep-alive (`/login/token`).
+ * Merges any newer token rotated by the Android WorkManager worker before calling upstream.
+ */
+export async function refreshKugouSession(cookieHeader) {
+  const generation = kgSessionGeneration;
+  await restoreKGLoginPersistIfNeeded();
+  const effectiveCookie = await ensureKGCookie(cookieHeader);
+  const userId = kgCookieUserId(effectiveCookie);
+  const currentToken = kgCookieWebToken(effectiveCookie) || kgCookieToken(effectiveCookie);
+  if (!userId || !currentToken) {
+    return { status: 0, error_code: 0, data: null };
+  }
+  const auth = await ensureKGAndroidAuth(effectiveCookie, { force: true, requireAppToken: true }, generation);
+  if (auth.sessionChanged) {
+    return { status: 0, error_code: 0, sessionChanged: true, data: null };
+  }
+  if (auth.authExpired) {
+    return {
+      status: 0,
+      error_code: auth.errorCode || 20018,
+      errorCode: auth.errorCode || 20018,
+      authExpired: true,
+      message: '酷狗登录已过期，请重新扫码登录',
+      data: null,
+    };
+  }
+  const nextToken = String(auth.token || currentToken).trim();
+  return {
+    status: 1,
+    error_code: 0,
+    data: {
+      userid: userId,
+      token: nextToken,
+      vip_token: auth.vipToken || '',
+      t1: (auth.auth && auth.auth.t1) || '',
+    },
+  };
 }
 
 function buildKGRequestHeaders(cookieHeader, token) {

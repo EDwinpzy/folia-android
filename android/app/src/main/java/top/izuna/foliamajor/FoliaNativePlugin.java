@@ -1535,6 +1535,56 @@ public class FoliaNativePlugin extends Plugin {
         call.resolve();
     }
 
+    @PluginMethod
+    public void syncKugouBackgroundSession(PluginCall call) {
+        String userId = call.getString("userid", "");
+        String token = call.getString("token", "");
+        if (userId == null || userId.trim().isEmpty() || token == null || token.trim().isEmpty()) {
+            call.resolve();
+            return;
+        }
+        KugouSessionStore.saveFromBridge(
+            getContext(),
+            userId,
+            token,
+            call.getString("t1", ""),
+            call.getString("dfid", ""),
+            call.getString("guid", ""),
+            call.getString("mid", ""),
+            call.getString("dev", ""),
+            call.getString("mac", ""),
+            call.getString("vip_token", ""),
+            call.getString("vip_type", ""),
+            call.getLong("savedAt", System.currentTimeMillis())
+        );
+        KugouTokenRefreshWorker.schedule(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void readKugouBackgroundSession(PluginCall call) {
+        KugouSessionStore.Session session = KugouSessionStore.load(getContext());
+        JSObject result = new JSObject();
+        result.put("userid", session.userId);
+        result.put("token", session.token);
+        result.put("t1", session.t1);
+        result.put("dfid", session.dfid);
+        result.put("vip_token", session.vipToken);
+        result.put("vip_type", session.vipType);
+        result.put("savedAt", session.savedAt);
+        result.put("lastRefreshAt", session.lastRefreshAt);
+        result.put("authExpired", session.authExpired);
+        result.put("lastErrorCode", session.lastErrorCode);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void clearKugouBackgroundSession(PluginCall call) {
+        KugouSessionStore.clear(getContext());
+        KugouTokenRefreshWorker.cancel(getContext());
+        call.resolve();
+    }
+
     /** Spotify 的 Web API 代取：令牌留在原生侧，渲染层只说「哪个接口」。 */
     @PluginMethod
     public void spotifyRequest(PluginCall call) {
