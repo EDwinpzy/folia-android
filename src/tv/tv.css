@@ -3286,6 +3286,10 @@ img {
     color: #fb7185;
 }
 
+.tv-control-buttons button.is-utility.is-order-active {
+    color: var(--tv-accent);
+}
+
 .tv-app .tv-control-buttons button.is-utility.is-liked[data-tv-focusable="true"]:focus {
     background: #fb7185;
     color: #09090e;

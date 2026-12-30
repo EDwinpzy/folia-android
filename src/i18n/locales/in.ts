@@ -1,6 +1,13 @@
 
 
 export default {
+  "tv": {
+    "player": {
+      "playOrder": "Urutan putar: {{mode}}",
+      "playOrderOff": "Putar berurutan",
+      "playOrderFm": "FM Pribadi berlanjut otomatis"
+    }
+  },
   "appleMusic": {
     "libraryPlaylistName": "Semua lagu"
   },

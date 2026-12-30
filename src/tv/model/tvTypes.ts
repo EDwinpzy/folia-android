@@ -5,6 +5,7 @@ import type { RefObject } from 'react';
 import type {
     LyricData,
     SongResult,
+    StageLoopMode,
     VisualizerBackgroundMode,
     VisualizerMode,
 } from '../../types';
@@ -28,6 +29,8 @@ export type TvPlayerModel = {
     currentSong: SongResult | null;
     currentIndex: number;
     queue: SongResult[];
+    loopMode: StageLoopMode;
+    isPersonalFm: boolean;
     lyrics: LyricData | null;
     status: TvPlaybackStatus;
     error: string | null;
@@ -48,6 +51,7 @@ export type TvPlayerModel = {
     skipPrevious: () => boolean;
     seekBy: (deltaSeconds: number) => void;
     seekTo: (seconds: number) => void;
+    toggleLoopMode: () => void;
     setVisualizerMode: (mode: VisualizerMode) => void;
     setBackgroundMode: (mode: VisualizerBackgroundMode) => void;
 };

@@ -44,6 +44,7 @@ import {
     type TvPlaybackQueueModel,
 } from '@/tv/hooks/useTvPlaybackQueue';
 import type { TvAudioTransport } from '@/tv/hooks/useTvAudioTransport';
+import { useAudioSettingsStore } from '@/stores/useAudioSettingsStore';
 import { useOnlineProviderAccountStore } from '@/stores/useOnlineProviderAccountStore';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -79,14 +80,14 @@ let container: HTMLDivElement;
 let root: Root;
 let queue: TvPlaybackQueueModel;
 
-const Harness = ({ transport }: { transport: TvAudioTransport }) => {
-    queue = useTvPlaybackQueue(transport);
+const Harness = ({ transport, isCar }: { transport: TvAudioTransport; isCar: boolean }) => {
+    queue = useTvPlaybackQueue(transport, isCar);
     return null;
 };
 
-const renderQueue = async (transport: TvAudioTransport) => {
+const renderQueue = async (transport: TvAudioTransport, isCar = false) => {
     await act(async () => {
-        root.render(createElement(Harness, { transport }));
+        root.render(createElement(Harness, { transport, isCar }));
         await Promise.resolve();
     });
 };
@@ -100,6 +101,7 @@ beforeEach(() => {
     document.body.appendChild(container);
     root = createRoot(container);
     useOnlineProviderAccountStore.setState({ activeProviderId: 'netease' });
+    useAudioSettingsStore.setState({ loopMode: 'off' });
     mocks.getPersonalFm.mockReset().mockResolvedValue([]);
     mocks.getFromCache.mockReset().mockResolvedValue(null);
     mocks.saveToCache.mockReset().mockResolvedValue(undefined);
@@ -337,13 +339,97 @@ describe('TV Personal FM queue', () => {
             useOnlineProviderAccountStore.getState().setActiveProviderId('qishui');
             await Promise.resolve();
         });
+        let advanced = true;
         await act(async () => {
             queue.playQueueItem(4);
-            queue.next();
+            advanced = queue.next();
             await settleQueue();
         });
 
         expect(mocks.getPersonalFm).not.toHaveBeenCalled();
+        expect(advanced).toBe(false);
+        expect(queue.currentSong?.id).toBe('e');
+    });
+});
+
+describe('TV play order', () => {
+    it('preserves car queue wrapping independently of the TV loop setting', async () => {
+        useAudioSettingsStore.setState({ loopMode: 'one' });
+        await renderQueue(createTransport(), true);
+        await act(async () => {
+            queue.playQueue(['a', 'b'].map(onlineSong), 1);
+            await settleQueue();
+        });
+        expect(queue.loopMode).toBe('all');
+        await act(async () => {
+            expect(queue.next()).toBe(true);
+            await settleQueue();
+        });
         expect(queue.currentSong?.id).toBe('a');
+        expect(useAudioSettingsStore.getState().loopMode).toBe('one');
+    });
+
+    it('uses the shared loop mode for queue edges and manual skips', async () => {
+        await renderQueue(createTransport());
+        await act(async () => {
+            queue.playQueue(['a', 'b', 'c'].map(onlineSong));
+            await settleQueue();
+        });
+        await act(async () => {
+            queue.playQueueItem(2);
+            await settleQueue();
+        });
+
+        await act(async () => {
+            expect(queue.next()).toBe(false);
+            await settleQueue();
+        });
+        expect(queue.currentSong?.id).toBe('c');
+
+        await act(async () => {
+            useAudioSettingsStore.getState().handleSetLoopMode('all');
+            await settleQueue();
+        });
+        await act(async () => {
+            expect(queue.next()).toBe(true);
+            await settleQueue();
+        });
+        expect(queue.currentSong?.id).toBe('a');
+
+        await act(async () => {
+            useAudioSettingsStore.getState().handleSetLoopMode('one');
+            await settleQueue();
+        });
+        await act(async () => {
+            queue.playQueueItem(2);
+            await settleQueue();
+        });
+        await act(async () => {
+            expect(queue.next()).toBe(false);
+            await settleQueue();
+        });
+        expect(queue.currentSong?.id).toBe('c');
+    });
+
+    it('exposes the shared mode toggle to TV controls', async () => {
+        await renderQueue(createTransport());
+
+        await act(async () => {
+            queue.toggleLoopMode();
+            await settleQueue();
+        });
+        expect(queue.loopMode).toBe('all');
+
+        await act(async () => {
+            queue.toggleLoopMode();
+            await settleQueue();
+        });
+        expect(queue.loopMode).toBe('one');
+
+        await act(async () => {
+            queue.toggleLoopMode();
+            await settleQueue();
+        });
+        expect(queue.loopMode).toBe('off');
     });
 });
