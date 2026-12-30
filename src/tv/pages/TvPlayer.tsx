@@ -181,6 +181,7 @@ export const TvPlayer = ({
                     player={player}
                     like={like}
                     constrained={constrained}
+                    showPlayOrder={!isCar}
                     onOpenQueue={onOpenQueue}
                     onOpenEffects={onOpenEffects}
                     onPrevious={isCar ? player.skipPrevious : player.previous}

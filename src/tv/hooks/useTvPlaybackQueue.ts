@@ -8,7 +8,7 @@ import {
     useOnlineProviderAccountStore,
     type OnlineProviderAccountState,
 } from '../../stores/useOnlineProviderAccountStore';
-import type { LyricData, SongResult } from '../../types';
+import type { LyricData, SongResult, StageLoopMode } from '../../types';
 import type { VisualizerBackgroundMode, VisualizerMode } from '../../types';
 import type { PersonalFmLaunch } from '../../types/personalFm';
 import type { TvAudioTransport } from './useTvAudioTransport';
@@ -49,6 +49,8 @@ export type TvPlaybackQueueModel = {
     currentSong: SongResult | null;
     currentIndex: number;
     queue: SongResult[];
+    loopMode: StageLoopMode;
+    isPersonalFm: boolean;
     lyrics: LyricData | null;
     status: TvPlaybackStatus;
     error: string | null;
@@ -67,6 +69,7 @@ export type TvPlaybackQueueModel = {
     skipPrevious: () => boolean;
     seekBy: (deltaSeconds: number) => void;
     seekTo: (seconds: number) => void;
+    toggleLoopMode: () => void;
     setVisualizerMode: (mode: VisualizerMode) => void;
     setBackgroundMode: (mode: VisualizerBackgroundMode) => void;
 };
@@ -75,8 +78,12 @@ export type TvPlaybackQueueModel = {
  * TV's single-deck queue. Source resolution and lyric matching are shared with the phone app, but
  * TV keeps its own current/queue state instead of mounting App's large controller graph.
  */
-export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueueModel => {
+export const useTvPlaybackQueue = (transport: TvAudioTransport, isCar = false): TvPlaybackQueueModel => {
     const audioQuality = useAudioSettingsStore(state => state.audioQuality);
+    const selectedLoopMode = useAudioSettingsStore(state => state.loopMode);
+    // The car surface keeps its existing queue wrapping until it has its own mode control.
+    const loopMode = isCar ? 'all' : selectedLoopMode;
+    const toggleLoopMode = useAudioSettingsStore(state => state.handleToggleLoopMode);
     const activeProviderId = useOnlineProviderAccountStore(state => state.activeProviderId);
     const userId = useOnlineProviderAccountStore(state => {
         const providerId = state.activeProviderId;
@@ -85,6 +92,7 @@ export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueue
     const [queue, setQueue] = useState<SongResult[]>([]);
     const [currentIndex, setCurrentIndex] = useState(-1);
     const [tvSong, setTvSong] = useState<SongResult | null>(null);
+    const [isPersonalFm, setIsPersonalFm] = useState(false);
     const [lyrics, setLyrics] = useState<LyricData | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [isLyricsLoading, setIsLyricsLoading] = useState(false);
@@ -125,6 +133,7 @@ export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueue
 
     const setPersonalFmSession = useCallback((launch: PersonalFmLaunch | null) => {
         personalFmRef.current = launch;
+        setIsPersonalFm(launch !== null);
         fmGenerationRef.current += 1;
         fmFetchingRef.current = false;
         fmPrefetchRef.current = null;
@@ -297,11 +306,12 @@ export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueue
             songs.length,
             indexRef.current,
             personalFmRef.current !== null,
+            loopMode,
         );
         if (step.type === 'play') startPlayback(songs, step.index);
         else if (step.type === 'fetch-personal-fm') void extendPersonalFm(true);
         return step.type !== 'none';
-    }, [extendPersonalFm, startPlayback]);
+    }, [extendPersonalFm, loopMode, startPlayback]);
 
     const previous = useCallback(() => {
         const position = transport.currentTime.get();
@@ -315,9 +325,10 @@ export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueue
             songs.length,
             indexRef.current,
             personalFmRef.current !== null,
+            loopMode,
         );
         if (step.type === 'play') startPlayback(songs, step.index);
-    }, [seekTransport, startPlayback, transport.currentTime]);
+    }, [loopMode, seekTransport, startPlayback, transport.currentTime]);
 
     const skipPrevious = useCallback(() => {
         const songs = queueRef.current;
@@ -325,10 +336,11 @@ export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueue
             songs.length,
             indexRef.current,
             personalFmRef.current !== null,
+            loopMode,
         );
         if (step.type === 'play') startPlayback(songs, step.index);
         return step.type === 'play';
-    }, [startPlayback]);
+    }, [loopMode, startPlayback]);
 
     const seekBy = useCallback((deltaSeconds: number) => {
         fmWaitingIndexRef.current = null;
@@ -412,6 +424,8 @@ export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueue
         currentSong: tvSong,
         currentIndex,
         queue,
+        loopMode,
+        isPersonalFm,
         lyrics,
         status: transport.status,
         error,
@@ -430,6 +444,7 @@ export const useTvPlaybackQueue = (transport: TvAudioTransport): TvPlaybackQueue
         skipPrevious,
         seekBy,
         seekTo,
+        toggleLoopMode,
         setVisualizerMode,
         setBackgroundMode,
     };

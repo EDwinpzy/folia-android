@@ -3,7 +3,7 @@ import type { LucideIcon } from 'lucide-react';
 import type { StageLoopMode } from '../../types';
 // src/components/shared/loopModeDisplay.ts
 // How the repeat button shows each repeat mode: its icon and the name of its label. Used by the
-// side panel's song actions, the player bar's slot and the remote window.
+// side panel's song actions, the player bar's slot, the remote window and the TV control dock.
 
 export const loopModeIcon = (loopMode: StageLoopMode): LucideIcon => {
     if (loopMode === 'off') return RepeatOff;

@@ -45,6 +45,7 @@ import {
     TV_TRACK_SKIP_INTERVAL_MS,
 } from './input/tvTrackSkipGesture';
 import { shouldRevealTvPlayerChrome } from './model/tvPlayerChrome';
+import { shouldLoopTvCurrentTrack } from './model/tvQueueNavigation';
 import { selectTvVoiceNamedItem } from './model/tvVoiceEntry';
 import { selectTvVoicePlayQueue } from './model/tvVoicePlay';
 import {
@@ -89,7 +90,7 @@ const RESET_FOCUS_MEMORY_LAYERS = [
 
 export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
     const isCar = variant === 'car';
-    const player = useTvPlayer();
+    const player = useTvPlayer(isCar);
     const nativePlayback = useTvNativePlayback(player, isCar ? 'car' : 'tv');
     const performanceProfile = useTvPerformanceProfile();
     const constrained = isCar || performanceProfile.tier === 'constrained';
@@ -626,6 +627,7 @@ export const TvApp = ({ variant = 'tv' }: { variant?: 'tv' | 'car' } = {}) => {
                 preload="metadata"
                 playsInline
                 crossOrigin="anonymous"
+                loop={shouldLoopTvCurrentTrack(player.loopMode, player.isPersonalFm)}
             />
             {isCar && (
                 <TvCarRecentPlaysRecorder

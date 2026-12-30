@@ -12,14 +12,14 @@ import { useTvPlaybackQueue } from './useTvPlaybackQueue';
  * Assembly point for TV playback: one audio deck, one queue, one lyric clock.
  * Browser builds use Web MediaSession; the Android shell owns the native session instead.
  */
-export const useTvPlayer = (): TvPlayerModel => {
+export const useTvPlayer = (isCar = false): TvPlayerModel => {
     const usesNativeMediaSession = readTvNativePlaybackPlugin() !== null;
     const nextRef = useRef<() => void>(() => undefined);
     const transport = useTvAudioTransport({
         onEnded: () => nextRef.current(),
         onError: () => undefined,
     });
-    const playback = useTvPlaybackQueue(transport);
+    const playback = useTvPlaybackQueue(transport, isCar);
     nextRef.current = playback.next;
 
     useEffect(() => {
@@ -79,6 +79,8 @@ export const useTvPlayer = (): TvPlayerModel => {
         currentSong: playback.currentSong,
         currentIndex: playback.currentIndex,
         queue: playback.queue,
+        loopMode: playback.loopMode,
+        isPersonalFm: playback.isPersonalFm,
         lyrics: playback.lyrics,
         status: playback.status,
         error: playback.error,
@@ -99,6 +101,7 @@ export const useTvPlayer = (): TvPlayerModel => {
         skipPrevious: playback.skipPrevious,
         seekBy: playback.seekBy,
         seekTo: playback.seekTo,
+        toggleLoopMode: playback.toggleLoopMode,
         setVisualizerMode: playback.setVisualizerMode,
         setBackgroundMode: playback.setBackgroundMode,
     };

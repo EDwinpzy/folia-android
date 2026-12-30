@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useRef } from 'react';
+import { loopModeIcon, loopModeLabelName } from '../../components/shared/loopModeDisplay';
 import { getSongArtistLabel } from '../../services/onlineMusic/songMetadata';
 import type { TvSongLikeModel } from '../hooks/useTvSongLike';
 import { formatTvTime } from '../model/tvLyricFill';
@@ -22,6 +23,7 @@ export const TvControlDock = ({
     player,
     like,
     constrained,
+    showPlayOrder = true,
     onOpenQueue,
     onOpenEffects,
     onPrevious = player.previous,
@@ -29,6 +31,7 @@ export const TvControlDock = ({
     player: TvPlayerModel;
     like: TvSongLikeModel;
     constrained: boolean;
+    showPlayOrder?: boolean;
     onOpenQueue: () => void;
     onOpenEffects?: () => void;
     onPrevious?: () => void;
@@ -36,6 +39,13 @@ export const TvControlDock = ({
     const { t } = useTranslation();
     const song = player.currentSong;
     const coverUrl = resolveTvSongCoverUrl(song, TV_COVER_SIZE.row);
+    const effectiveLoopMode = player.isPersonalFm ? 'off' : player.loopMode;
+    const PlayOrderIcon = loopModeIcon(effectiveLoopMode);
+    const playOrderLabel = player.isPersonalFm
+        ? t('tv.player.playOrderFm')
+        : player.loopMode === 'off'
+            ? t('tv.player.playOrderOff')
+            : t(`player.${loopModeLabelName(player.loopMode)}`);
     const positionLabelRef = useRef<HTMLSpanElement>(null);
     const remainingLabelRef = useRef<HTMLSpanElement>(null);
     const lastClockBucketRef = useRef(Number.NaN);
@@ -119,6 +129,21 @@ export const TvControlDock = ({
                         </button>
                     </span>
                     <span className="tv-control-utilities">
+                        {showPlayOrder && (
+                            <button
+                                type="button"
+                                className={`is-utility${effectiveLoopMode !== 'off' ? ' is-order-active' : ''}`}
+                                data-tv-focusable="true"
+                                data-tv-focus-key="controls-order"
+                                onClick={player.toggleLoopMode}
+                                aria-label={t('tv.player.playOrder', { mode: playOrderLabel })}
+                                aria-pressed={effectiveLoopMode !== 'off'}
+                                title={playOrderLabel}
+                                disabled={player.isPersonalFm}
+                            >
+                                <PlayOrderIcon size={21} />
+                            </button>
+                        )}
                         <button
                             type="button"
                             className={`is-utility${like.isLiked ? ' is-liked' : ''}`}
